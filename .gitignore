@@ -1,0 +1,20 @@
+# Build artifacts
+/dist/
+/bin/
+sentryvault
+sentryvault.exe
+*.exe~
+
+# Reference repos & local dev / mock runtime data
+/samplecode/
+/devdata/
+*.img
+*.bin
+*.log
+*.tmp
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

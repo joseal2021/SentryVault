@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentryVault — Wi-Fi Setup</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1b2434;
+      --border: #263248;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #10b981;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; justify-content: center; align-items: flex-start;
+    }
+    .wrap { width: 100%; max-width: 460px; margin-top: 10px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 22px; margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 6px 0; font-size: 1.35rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 16px; }
+    .alert {
+      padding: 12px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.88rem;
+      border: 1px solid var(--border); background: var(--surface-2); display: none;
+    }
+    .alert.err { border-color: rgba(239,68,68,0.5); color: #fca5a5; display: block; }
+    .alert.ok { border-color: rgba(16,185,129,0.5); color: #6ee7b7; display: block; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; }
+    input {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; font-size: 0.95rem;
+      margin-bottom: 14px;
+    }
+    .net-list { max-height: 220px; overflow-y: auto; margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+    .net-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 10px; background: var(--surface-2);
+      border: 1px solid var(--border); cursor: pointer; font-size: 0.92rem;
+    }
+    .net-item.selected { border-color: var(--accent); background: rgba(59,130,246,0.14); }
+    .meta { color: var(--muted); font-size: 0.78rem; }
+    .btn {
+      width: 100%; background: var(--accent); color: #fff; border: none; border-radius: 10px;
+      padding: 12px; font-weight: 700; font-size: 0.96rem; cursor: pointer;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn.secondary {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 8px 12px; font-size: 0.84rem; width: auto;
+    }
+    .between { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .pass-wrap { position: relative; }
+    .pass-toggle {
+      position: absolute; right: 10px; top: 10px; background: transparent;
+      border: none; color: var(--muted); cursor: pointer; font-size: 0.8rem;
+    }
+    .done-box { text-align: center; display: none; }
+    .done-box code {
+      display: inline-block; margin-top: 8px; padding: 8px 14px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      font-size: 1rem; color: #60a5fa;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div id="setupCard" class="card">
+      <h1>SentryVault Wi-Fi Setup</h1>
+      <div class="sub">Connect your Raspberry Pi Zero 2 W to your home Wi-Fi so it can back up TeslaCam footage and sync music automatically.</div>
+
+      <div id="errBox" class="alert"></div>
+
+      <div class="between">
+        <label style="margin:0">Available Wi-Fi Networks</label>
+        <button id="rescanBtn" class="btn secondary" onclick="rescan()">Rescan</button>
+      </div>
+      <div id="netList" class="net-list">
+        <div class="meta">Loading nearby networks...</div>
+      </div>
+
+      <label for="ssid">Home Wi-Fi Network Name (SSID)</label>
+      <input id="ssid" placeholder="Select above or type hidden SSID" autocomplete="off" />
+
+      <label for="pass">Wi-Fi Password</label>
+      <div class="pass-wrap">
+        <input id="pass" type="password" placeholder="Enter Wi-Fi password (blank if open)" />
+        <button type="button" class="pass-toggle" onclick="togglePass()">Show</button>
+      </div>
+
+      <button id="connectBtn" class="btn" onclick="connectWiFi()">Connect to Home Wi-Fi</button>
+
+      <div id="backLink" style="text-align:center;margin-top:14px;display:none">
+        <a href="/" style="color:#60a5fa;font-size:0.86rem;text-decoration:none">← Return to SentryVault Dashboard</a>
+      </div>
+    </div>
+
+    <div id="doneCard" class="card done-box">
+      <h1>Connecting to <span id="targetSSID"></span>...</h1>
+      <div class="sub" style="margin-top:8px">
+        SentryVault is turning off its setup hotspot and joining your home Wi-Fi.
+      </div>
+      <p style="font-size:0.9rem;color:var(--muted)">
+        1. Reconnect your phone or laptop to <strong id="targetSSID2" style="color:var(--text)"></strong>.<br/>
+        2. Wait about 15–20 seconds, then open the management dashboard at:
+      </p>
+      <code>http://sentryvault.local</code>
+      <p style="font-size:0.82rem;color:var(--muted);margin-top:14px">
+        If the password was wrong, the <strong>SentryVault-Setup</strong> hotspot will automatically reappear after ~25 seconds so you can try again.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    let selectedSSID = "";
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function togglePass() {
+      const inp = document.getElementById("pass");
+      const btn = document.querySelector(".pass-toggle");
+      if (inp.type === "password") { inp.type = "text"; btn.textContent = "Hide"; }
+      else { inp.type = "password"; btn.textContent = "Show"; }
+    }
+
+    function selectNet(ssid) {
+      selectedSSID = ssid;
+      document.getElementById("ssid").value = ssid;
+      document.querySelectorAll(".net-item").forEach(el => {
+        el.classList.toggle("selected", el.dataset.ssid === ssid);
+      });
+      document.getElementById("pass").focus();
+    }
+
+    function renderNetworks(nets) {
+      const list = document.getElementById("netList");
+      if (!nets || !nets.length) {
+        list.innerHTML = '<div class="meta">No networks cached. Type your Wi-Fi name manually below or click Rescan.</div>';
+        return;
+      }
+      list.innerHTML = nets.map(n => `
+        <div class="net-item ${n.ssid === selectedSSID ? 'selected' : ''}" data-ssid="${escapeHtml(n.ssid)}" onclick="selectNet(${JSON.stringify(n.ssid)})">
+          <div>
+            <strong>${escapeHtml(n.ssid)}</strong>
+            <div class="meta">${escapeHtml(n.security || "WPA2")} ${n.in_use ? "• Connected" : ""}</div>
+          </div>
+          <span class="meta">${n.signal_pct || 0}%</span>
+        </div>`).join("");
+    }
+
+    async function loadSetupState() {
+      try {
+        const res = await fetch("/api/wifi/setup");
+        const st = await res.json();
+        renderNetworks(st.scanned_networks || []);
+        const errBox = document.getElementById("errBox");
+        if (st.last_error) {
+          errBox.textContent = st.last_error;
+          errBox.className = "alert err";
+        } else {
+          errBox.className = "alert";
+        }
+        if (!st.active) {
+          document.getElementById("backLink").style.display = "block";
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function rescan() {
+      const btn = document.getElementById("rescanBtn");
+      btn.disabled = true;
+      btn.textContent = "Scanning...";
+      try {
+        const res = await fetch("/api/wifi/scan", { method: "POST" });
+        const data = await res.json();
+        renderNetworks(data.networks || []);
+      } catch (e) {
+        const errBox = document.getElementById("errBox");
+        errBox.textContent = "Scan failed (if hotspot restarted, reconnect to SentryVault-Setup and refresh).";
+        errBox.className = "alert err";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Rescan";
+      }
+    }
+
+    async function connectWiFi() {
+      const ssid = document.getElementById("ssid").value.trim();
+      const password = document.getElementById("pass").value;
+      const errBox = document.getElementById("errBox");
+      if (!ssid) {
+        errBox.textContent = "Please choose or type a Wi-Fi network name.";
+        errBox.className = "alert err";
+        return;
+      }
+      const btn = document.getElementById("connectBtn");
+      btn.disabled = true;
+      btn.textContent = "Switching Wi-Fi...";
+      try {
+        const res = await fetch("/api/wifi/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ssid, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to connect");
+
+        document.getElementById("targetSSID").textContent = ssid;
+        document.getElementById("targetSSID2").textContent = ssid;
+        document.getElementById("setupCard").style.display = "none";
+        document.getElementById("doneCard").style.display = "block";
+      } catch (e) {
+        errBox.textContent = e.message;
+        errBox.className = "alert err";
+        btn.disabled = false;
+        btn.textContent = "Connect to Home Wi-Fi";
+      }
+    }
+
+    loadSetupState();
+  </script>
+</body>
+</html>

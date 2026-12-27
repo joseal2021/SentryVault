@@ -1,0 +1,20 @@
+[Unit]
+Description=SentryVault TeslaCam USB Gadget & Cloud Backup Daemon
+After=local-fs.target network-online.target avahi-daemon.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/sentryvault -data /data -listen :80
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Reduce memory pressure on Pi Zero 2 W (512 MB RAM)
+Environment=GOMEMLIMIT=128MiB
+Environment=GOGC=50
+
+[Install]
+WantedBy=multi-user.target

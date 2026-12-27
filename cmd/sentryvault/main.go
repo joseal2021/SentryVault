@@ -1,0 +1,198 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
+
+	"sentryvault/internal/config"
+	"sentryvault/internal/gadget"
+	"sentryvault/internal/logging"
+	"sentryvault/internal/media"
+	"sentryvault/internal/notify"
+	"sentryvault/internal/state"
+	"sentryvault/internal/storage"
+	"sentryvault/internal/syncer"
+	"sentryvault/internal/system"
+	"sentryvault/internal/uploader"
+	"sentryvault/internal/wifi"
+	"sentryvault/internal/web"
+)
+
+func main() {
+	defaultData := "/data"
+	defaultMock := runtime.GOOS != "linux"
+	if defaultMock {
+		defaultData = "./devdata"
+	}
+
+	dataDir := flag.String("data", defaultData, "Writable data directory for config, state, and backing image")
+	configPath := flag.String("config", "", "Path to config.json (default: <data>/config/config.json)")
+	listenAddr := flag.String("listen", "", "HTTP listen address override (e.g. :8080 or :80)")
+	mockMode := flag.Bool("mock", defaultMock, "Run with mock USB gadget, storage, Wi-Fi, and uploader for local testing")
+	flag.Parse()
+
+	logger := logging.NewRingLogger(500, os.Stdout)
+	logger.Info("main", "Starting SentryVault (os=%s arch=%s mock=%v)", runtime.GOOS, runtime.GOARCH, *mockMode)
+
+	absData, err := filepath.Abs(*dataDir)
+	if err != nil {
+		logger.Error("main", "resolve data dir: %v", err)
+		os.Exit(1)
+	}
+
+	cfgFile := *configPath
+	if cfgFile == "" {
+		cfgFile = filepath.Join(absData, "config", "config.json")
+	}
+
+	defaults := config.DefaultConfig(absData)
+	defaults.Device.MockMode = *mockMode
+	if *mockMode {
+		defaults.Storage.MockMediaDir = filepath.Join(absData, "mock_teslacam")
+		defaults.Media.MockMediaDir = filepath.Join(absData, "mock_music_drive")
+	}
+
+	store, err := config.NewStore(cfgFile, defaults)
+	if err != nil {
+		logger.Error("main", "load config: %v", err)
+		os.Exit(1)
+	}
+
+	cfg := store.Get()
+	if *mockMode && !cfg.Device.MockMode {
+		cfg.Device.MockMode = true
+		if cfg.Storage.MockMediaDir == "" {
+			cfg.Storage.MockMediaDir = filepath.Join(absData, "mock_teslacam")
+		}
+		_ = store.Update(cfg)
+	}
+	if *listenAddr != "" {
+		cfg.Device.ListenAddr = *listenAddr
+	}
+
+	ledger, err := state.NewLedger(filepath.Join(absData, "state", "ledger.json"))
+	if err != nil {
+		logger.Error("main", "load ledger: %v", err)
+		os.Exit(1)
+	}
+
+	var (
+		gadgetCtrl   gadget.Controller
+		mounter      storage.Mounter
+		mediaMounter storage.Mounter
+		wifiMon      wifi.Monitor
+		wifiProv     wifi.Provisioner
+		up           uploader.Uploader
+	)
+
+	if cfg.Device.MockMode {
+		mediaDir := cfg.Storage.MockMediaDir
+		if mediaDir == "" {
+			mediaDir = filepath.Join(absData, "mock_teslacam")
+		}
+		musicDriveDir := cfg.Media.MockMediaDir
+		if musicDriveDir == "" {
+			musicDriveDir = filepath.Join(absData, "mock_music_drive")
+		}
+		seedMockMediaIfEmpty(mediaDir, logger)
+		gadgetCtrl = gadget.NewMockController(cfg.Storage.GadgetName)
+		mounter = storage.NewMockMounter(mediaDir)
+		mediaMounter = storage.NewMockMounter(musicDriveDir)
+		mockMon := wifi.NewMockMonitor("HomeWiFi-5G")
+		wifiMon = mockMon
+		wifiProv = wifi.NewMockProvisioner(mockMon)
+		up = uploader.NewMockUploader(filepath.Join(absData, "mock_backups"))
+	} else {
+		musicImg := ""
+		if cfg.Media.Enabled {
+			musicImg = cfg.Media.ImagePath
+		}
+		gadgetCtrl = gadget.NewConfigFSController(cfg.Storage.GadgetName, cfg.Storage.ImagePath, musicImg)
+		mounter = storage.NewLinuxMounter(cfg.Storage.ImagePath, cfg.Storage.MountPoint, cfg.Storage.Filesystem)
+		if cfg.Media.Enabled {
+			mediaMounter = storage.NewLinuxMounter(cfg.Media.ImagePath, cfg.Media.MountPoint, cfg.Media.Filesystem)
+		}
+		wifiMon = wifi.NewLinuxMonitor(cfg.WiFi.Interface)
+		wifiProv = wifi.NewLinuxProvisioner(cfg.WiFi.Interface)
+		up = uploader.NewRcloneUploader()
+	}
+
+	notifier := notify.NewDispatcher(nil)
+	wifiMgr := wifi.NewManager(store, wifiMon, wifiProv, logger)
+	snapMgr := storage.NewSnapshotManager(absData, "/mnt/teslacam-snap", cfg.Storage.Filesystem)
+	if cfg.Device.MockMode {
+		snapMgr.SetMockViewerRoot(cfg.Storage.MockMediaDir)
+	}
+
+	engine := syncer.NewEngine(store, ledger, gadgetCtrl, mounter, wifiMon, up, notifier, logger)
+	engine.SetSnapshots(snapMgr)
+	if mediaMounter != nil {
+		engine.SetMedia(mediaMounter, media.NewSyncer(nil, logger))
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if !cfg.Device.MockMode {
+		if notes := system.ApplyPiZero2WTuning(ctx); len(notes) > 0 {
+			logger.Info("system", "Applied Pi Zero 2 W tuning: %v", notes)
+		}
+		wifi.StartFirmwareWatchdog(ctx, logger)
+	}
+
+	go wifiMgr.EnsureBootConnectivity(ctx)
+	engine.Start(ctx)
+
+	webSrv := web.NewServer(store, ledger, engine, logger)
+	webSrv.SetWiFiManager(wifiMgr)
+	httpSrv := &http.Server{
+		Addr:              cfg.Device.ListenAddr,
+		Handler:           webSrv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		logger.Info("web", "Dashboard listening on http://localhost%s", cfg.Device.ListenAddr)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("web", "HTTP server error: %v", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("main", "Shutting down SentryVault...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(shutdownCtx)
+}
+
+func seedMockMediaIfEmpty(mediaDir string, logger *logging.RingLogger) {
+	sentryDir := filepath.Join(mediaDir, "TeslaCam", "SentryClips", "2026-12-27_14-30-00")
+	if _, err := os.Stat(filepath.Join(mediaDir, "TeslaCam")); err == nil {
+		return
+	}
+	if err := os.MkdirAll(sentryDir, 0o755); err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(sentryDir, "event.json"), []byte(`{
+  "timestamp": "2026-12-27T14:30:05",
+  "city": "San Jose",
+  "street": "Santana Row",
+  "est_lat": "37.3209",
+  "est_lon": "-121.9478",
+  "reason": "sentry_aware_object_detection",
+  "camera": "5"
+}`), 0o644)
+	_ = os.WriteFile(filepath.Join(sentryDir, "2026-12-27_14-30-00-front.mp4"), make([]byte, 256*1024), 0o644)
+	_ = os.WriteFile(filepath.Join(sentryDir, "2026-12-27_14-30-00-left_repeater.mp4"), make([]byte, 256*1024), 0o644)
+	logger.Info("mock", "Seeded sample Sentry clip in %s", sentryDir)
+}

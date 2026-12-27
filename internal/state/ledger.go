@@ -1,0 +1,252 @@
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"sentryvault/internal/config"
+)
+
+const maxSyncRunHistory = 100
+
+type UploadReceipt struct {
+	DestinationID string    `json:"destination_id"`
+	UploadedAt    time.Time `json:"uploaded_at"`
+	FileCount     int       `json:"file_count"`
+	Bytes         int64     `json:"bytes"`
+}
+
+type EventRecord struct {
+	Key        string                   `json:"key"`         // e.g. "SentryClips/2026-12-27_14-30-00"
+	FolderType string                   `json:"folder_type"` // SentryClips, SavedClips, RecentClips
+	FolderName string                   `json:"folder_name"` // 2026-12-27_14-30-00
+	EventTime  time.Time                `json:"event_time"`
+	City       string                   `json:"city,omitempty"`
+	Street     string                   `json:"street,omitempty"`
+	EstLat     string                   `json:"est_lat,omitempty"`
+	EstLon     string                   `json:"est_lon,omitempty"`
+	Reason     string                   `json:"reason,omitempty"`
+	Camera     string                   `json:"camera,omitempty"`
+	ClipCount  int                      `json:"clip_count"`
+	TotalBytes int64                    `json:"total_bytes"`
+	HasThumb   bool                     `json:"has_thumb"`
+	Uploads    map[string]UploadReceipt `json:"uploads"`
+	PrunedAt   *time.Time               `json:"pruned_at,omitempty"`
+	FirstSeen  time.Time                `json:"first_seen"`
+	LastSeen   time.Time                `json:"last_seen"`
+}
+
+type SyncRun struct {
+	ID            string    `json:"id"`
+	StartedAt     time.Time `json:"started_at"`
+	FinishedAt    time.Time `json:"finished_at"`
+	Trigger       string    `json:"trigger"` // "auto", "manual"
+	Status        string    `json:"status"`  // "success", "partial", "error"
+	EventsSynced  int       `json:"events_synced"`
+	BytesUploaded int64     `json:"bytes_uploaded"`
+	EventsPruned  int       `json:"events_pruned"`
+	BytesPruned   int64     `json:"bytes_pruned"`
+	Error         string    `json:"error,omitempty"`
+}
+
+type ledgerData struct {
+	Events   map[string]*EventRecord `json:"events"`
+	SyncRuns []SyncRun               `json:"sync_runs"`
+}
+
+// Ledger persists synced TeslaCam event metadata, per-destination receipts,
+// and sync run history using atomic writes to survive sudden Pi power loss.
+type Ledger struct {
+	mu   sync.RWMutex
+	path string
+	data ledgerData
+}
+
+func NewLedger(path string) (*Ledger, error) {
+	l := &Ledger{
+		path: path,
+		data: ledgerData{
+			Events:   make(map[string]*EventRecord),
+			SyncRuns: []SyncRun{},
+		},
+	}
+	if _, err := os.Stat(path); err == nil {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read ledger %s: %w", path, err)
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &l.data); err != nil {
+				return nil, fmt.Errorf("parse ledger %s: %w", path, err)
+			}
+		}
+		if l.data.Events == nil {
+			l.data.Events = make(map[string]*EventRecord)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("stat ledger %s: %w", path, err)
+	}
+	return l, nil
+}
+
+func (l *Ledger) UpsertEvent(rec EventRecord) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	existing, ok := l.data.Events[rec.Key]
+	now := time.Now().UTC()
+	if ok {
+		rec.Uploads = existing.Uploads
+		rec.FirstSeen = existing.FirstSeen
+		rec.PrunedAt = existing.PrunedAt
+		rec.LastSeen = now
+	} else {
+		if rec.Uploads == nil {
+			rec.Uploads = make(map[string]UploadReceipt)
+		}
+		rec.FirstSeen = now
+		rec.LastSeen = now
+	}
+	cp := rec
+	l.data.Events[rec.Key] = &cp
+	return l.saveLocked()
+}
+
+func (l *Ledger) MarkUploaded(eventKey string, receipt UploadReceipt) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok {
+		rec = &EventRecord{
+			Key:       eventKey,
+			Uploads:   make(map[string]UploadReceipt),
+			FirstSeen: time.Now().UTC(),
+			LastSeen:  time.Now().UTC(),
+		}
+		l.data.Events[eventKey] = rec
+	}
+	if rec.Uploads == nil {
+		rec.Uploads = make(map[string]UploadReceipt)
+	}
+	if receipt.UploadedAt.IsZero() {
+		receipt.UploadedAt = time.Now().UTC()
+	}
+	rec.Uploads[receipt.DestinationID] = receipt
+	return l.saveLocked()
+}
+
+func (l *Ledger) MarkPruned(eventKey string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if rec, ok := l.data.Events[eventKey]; ok {
+		now := time.Now().UTC()
+		rec.PrunedAt = &now
+		return l.saveLocked()
+	}
+	return nil
+}
+
+// IsUploadedTo returns true if eventKey was already uploaded to destID with at least the same byte size.
+func (l *Ledger) IsUploadedTo(eventKey, destID string, currentBytes int64) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok {
+		return false
+	}
+	receipt, ok := rec.Uploads[destID]
+	if !ok {
+		return false
+	}
+	return receipt.Bytes >= currentBytes
+}
+
+// IsUploadedToAny returns true if eventKey has been uploaded to any of the provided destination IDs.
+// If requiredIDs is empty, returns true if uploaded to at least one destination.
+func (l *Ledger) IsUploadedToAny(eventKey string, requiredIDs []string) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok || len(rec.Uploads) == 0 {
+		return false
+	}
+	if len(requiredIDs) == 0 {
+		return true
+	}
+	for _, id := range requiredIDs {
+		if _, ok := rec.Uploads[id]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Ledger) RecordSyncRun(run SyncRun) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.data.SyncRuns = append([]SyncRun{run}, l.data.SyncRuns...)
+	if len(l.data.SyncRuns) > maxSyncRunHistory {
+		l.data.SyncRuns = l.data.SyncRuns[:maxSyncRunHistory]
+	}
+	return l.saveLocked()
+}
+
+func (l *Ledger) ListEvents(limit int) []EventRecord {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	out := make([]EventRecord, 0, len(l.data.Events))
+	for _, rec := range l.data.Events {
+		cp := *rec
+		cp.Uploads = make(map[string]UploadReceipt, len(rec.Uploads))
+		for k, v := range rec.Uploads {
+			cp.Uploads[k] = v
+		}
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ti, tj := out[i].EventTime, out[j].EventTime
+		if ti.IsZero() {
+			ti = out[i].FirstSeen
+		}
+		if tj.IsZero() {
+			tj = out[j].FirstSeen
+		}
+		return ti.After(tj)
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func (l *Ledger) ListSyncRuns(limit int) []SyncRun {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+
+	n := len(l.data.SyncRuns)
+	if limit > 0 && n > limit {
+		n = limit
+	}
+	out := make([]SyncRun, n)
+	copy(out, l.data.SyncRuns[:n])
+	return out
+}
+
+func (l *Ledger) saveLocked() error {
+	raw, err := json.MarshalIndent(l.data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal ledger: %w", err)
+	}
+	return config.AtomicWriteFile(l.path, raw, 0o600)
+}
