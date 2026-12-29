@@ -102,6 +102,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 
 wanted = {
     "BIN_URL": sys.argv[2],
+    "SUMS_URL": "SHA256SUMS",
     "SETUP_URL": "setup-pi.sh",
     "ROROOT_URL": "ro-rootfs.sh",
     "SERVICE_URL": "sentryvault.service",
@@ -157,6 +158,28 @@ MAGIC="$(head -c 4 "${TMP_DIR}/${ASSET_NAME}" | od -An -tx1 | tr -d ' \n')"
 if [[ "${MAGIC}" != "7f454c46" ]]; then
   echo "ERROR: Downloaded binary '${ASSET_NAME}' is not a valid Linux ELF executable."
   exit 1
+fi
+
+# Verify SHA-256 checksum when SHA256SUMS is published with the release
+if [[ -n "${SUMS_URL}" ]] && command -v sha256sum >/dev/null 2>&1; then
+  echo "==> Verifying SHA-256 checksum for ${ASSET_NAME}..."
+  download_asset "${SUMS_URL}" "${TMP_DIR}/SHA256SUMS" ""
+  EXPECTED_SHA="$(awk -v target="${ASSET_NAME}" '{
+    name=$2; sub(/^\*/, "", name); sub(/^.*\//, "", name);
+    if (name == target) { print tolower($1); exit }
+  }' "${TMP_DIR}/SHA256SUMS")"
+  ACTUAL_SHA="$(sha256sum "${TMP_DIR}/${ASSET_NAME}" | awk '{print tolower($1)}')"
+  if [[ -z "${EXPECTED_SHA}" ]]; then
+    echo "ERROR: ${ASSET_NAME} not found in release SHA256SUMS."
+    exit 1
+  fi
+  if [[ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]]; then
+    echo "ERROR: SHA-256 checksum mismatch for ${ASSET_NAME}!"
+    echo "       Expected: ${EXPECTED_SHA}"
+    echo "       Actual:   ${ACTUAL_SHA}"
+    exit 1
+  fi
+  echo "    SHA-256 verified: ${ACTUAL_SHA:0:16}..."
 fi
 chmod 0755 "${TMP_DIR}/${ASSET_NAME}"
 

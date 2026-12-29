@@ -14,7 +14,7 @@
 
 *Single zero-CGO Go binary · ~15–25 MB RAM · Zero external database · Built-in Light & Dark Web Dashboard*
 
-[Quick Install](#-quick-install-raspberry-pi-zero-2-w) · [Features](#-key-features) · [Architecture](#-how-it-works) · [Setup Guide](docs/setup-guide.md) · [Local Mock Mode](#-local-development--mock-mode)
+[Quick Install](#-quick-install-raspberry-pi-zero-2-w) · [Screenshots](#-dashboard-preview) · [Features](#-key-features) · [Architecture](#-how-it-works) · [Setup Guide](docs/setup-guide.md) · [Local Mock Mode](#-local-development--mock-mode)
 
 </div>
 
@@ -23,6 +23,28 @@
 ## Why SentryVault?
 
 Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new songs gets old fast. **SentryVault** emulates two independent USB drives over the Pi Zero 2 W's OTG port so your Tesla records Dashcam/Sentry clips and plays your music/audiobooks natively—while SentryVault automatically backs up footage and refreshes your media library the moment you park on home Wi-Fi.
+
+---
+
+## Dashboard Preview
+
+<div align="center">
+  <img src="docs/screenshots/dashboard-dark.png" alt="SentryVault Dashboard Overview (Dark Mode)" width="100%" />
+  <p><sub><b>Dashboard Overview (Dark Mode)</b> — Dual-LUN telemetry, Wi-Fi status, live snapshot status, and recent sync runs.</sub></p>
+</div>
+
+<table>
+<tr>
+<td width="50%" align="center">
+  <img src="docs/screenshots/youtube-dark.png" alt="YouTube Music Search & Auto-Grab Studio (Dark Mode)" width="100%" />
+  <sub><b>YouTube Music Studio (Dark Mode)</b> — Search songs, auto-grab into car playlists with clean ID3v2.3 tags &amp; 600×600 art.</sub>
+</td>
+<td width="50%" align="center">
+  <img src="docs/screenshots/media-light.png" alt="Audiobookshelf Auto-Grab Studio (Light Mode)" width="100%" />
+  <sub><b>Audiobookshelf Studio (Light Mode)</b> — Visual cover shelf with automatic In-Progress &amp; Collection sync.</sub>
+</td>
+</tr>
+</table>
 
 ---
 
@@ -47,7 +69,8 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 - **YouTube Music Search & Auto-Grab Studio:** Search songs or subscribe to YouTube playlists directly from the dashboard—automatically cleans titles into proper `Artist` / `Title` ID3v2.3 tags and embeds 600×600 square cover art for Tesla's media player.
 - **Audiobookshelf Auto-Grab Studio:** Browse your Audiobookshelf library on a visual cover shelf and sync books into `Author/Series/Book` folders with embedded cover art.
 - **More Media Sources:** Drag-and-drop direct uploads (`.mp3`, `.m4a`, `.m4b`, `.flac`, `.ogg`, `.wav`, `.fseq` LightShow), Cloud/NAS mirror, Navidrome/Subsonic playlists, and Podcast RSS feeds.
-- **First-Boot Wi-Fi Captive Portal & 1-Click OTA:** Broadcasts `SentryVault-Setup` on first boot (with rollback on bad credentials and `brcmfmac` Wi-Fi watchdog) and updates itself atomically from GitHub Releases inside **Settings → Diagnostics & Logs**.
+- **First-Boot Wi-Fi Captive Portal & Security:** Broadcasts `SentryVault-Setup` on first boot (with rollback on bad credentials and `brcmfmac` Wi-Fi watchdog), optional **Dashboard Password / PIN** lock (PBKDF2-HMAC-SHA256 + `HttpOnly` sessions), and 1-click **Sanitized Diagnostic ZIP** export.
+- **SHA-256 Verified 1-Click OTA & `yt-dlp` Updates:** Updates both SentryVault and `/data/bin/yt-dlp` atomically from GitHub Releases with SHA-256 verification right inside **Settings → Diagnostics & Logs** (persists even under Read-Only RootFS).
 
 </td>
 </tr>
@@ -126,12 +149,13 @@ See the complete step-by-step hardware, partitioning, and Tesla setup walkthroug
 
 ---
 
-## 1-Click Over-The-Air (OTA) Updates
+## 1-Click Over-The-Air (OTA) & Media Engine Updates
 
 Once installed, you never need to re-flash or manually copy binaries again:
-1. Open **`http://sentryvault.local`** → **Settings → Diagnostics & Logs → Software Updates**.
-2. Click **Check for Updates**.
-3. Click **Install Update** — SentryVault downloads the matching `arm64`/`armv7` release binary, verifies its ELF header, atomically swaps `/data/bin/sentryvault` (keeping `.bak`), and cleanly restarts via `systemd`.
+1. Open **`http://sentryvault.local`** → **Settings → Diagnostics & Logs**.
+2. Click **Check for Updates → Install Update** — SentryVault downloads the matching `arm64`/`armv7` release binary, verifies its **ELF header + SHA-256 checksum** against `SHA256SUMS`, atomically swaps `/data/bin/sentryvault` (keeping `.bak`), and cleanly restarts via `systemd`.
+3. Click **Update yt-dlp** anytime YouTube changes its API — downloads the latest official `yt-dlp` release binary with `SHA2-256SUMS` verification directly into persistent `/data/bin/yt-dlp`.
+4. Need to debug an issue? Click **Download Diagnostics (.zip)** to export status, logs, sync history, and redacted config (all passwords, tokens, and API keys stripped automatically).
 
 ---
 

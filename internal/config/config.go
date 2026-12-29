@@ -20,8 +20,14 @@ type Config struct {
 	Sync          SyncConfig            `json:"sync"`
 	Retention     RetentionConfig       `json:"retention"`
 	Update        UpdateConfig          `json:"update"`
+	Auth          AuthConfig            `json:"auth"`
 	Destinations  []Destination         `json:"destinations"`
 	Notifications []NotificationChannel `json:"notifications"`
+}
+
+type AuthConfig struct {
+	Enabled      bool   `json:"enabled"`
+	PasswordHash string `json:"password_hash,omitempty"` // PBKDF2-HMAC-SHA256 salted hash
 }
 
 type UpdateConfig struct {
@@ -544,6 +550,9 @@ func (c Config) Sanitized() Config {
 	if cp.Update.GitHubToken != "" {
 		cp.Update.GitHubToken = RedactedSecret
 	}
+	if cp.Auth.PasswordHash != "" {
+		cp.Auth.PasswordHash = RedactedSecret
+	}
 
 	return cp
 }
@@ -630,6 +639,9 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 	}
 	if incoming.Update.GitHubToken == RedactedSecret {
 		incoming.Update.GitHubToken = existing.Update.GitHubToken
+	}
+	if incoming.Auth.PasswordHash == RedactedSecret || (incoming.Auth.Enabled && incoming.Auth.PasswordHash == "") {
+		incoming.Auth.PasswordHash = existing.Auth.PasswordHash
 	}
 }
 

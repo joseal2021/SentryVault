@@ -114,10 +114,7 @@ func (g *YTAutoGrabber) Search(ctx context.Context, query string, limit int) ([]
 	}
 
 	cfg := g.store.Get()
-	bin := cfg.Media.YtDlpBinary
-	if bin == "" {
-		bin = "yt-dlp"
-	}
+	bin := ResolveYtDlpBinary(cfg)
 
 	// If yt-dlp isn't installed and we're in mock mode, return realistic demo results
 	if _, lookErr := exec.LookPath(bin); lookErr != nil {
@@ -250,10 +247,7 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 		g.logger.Info("yt-grab", "Auto-grabbing %q by %s -> %s", clean.Title, clean.Artist, relPath)
 	}
 
-	bin := cfg.Media.YtDlpBinary
-	if bin == "" {
-		bin = "yt-dlp"
-	}
+	bin := ResolveYtDlpBinary(cfg)
 
 	// In mock mode when yt-dlp isn't installed, simulate a smooth progressive download
 	if _, lookErr := exec.LookPath(bin); lookErr != nil {

@@ -30,14 +30,7 @@ Before running the installer, shrink the root partition (`/`) to ~8 GB and creat
 SSH into your Pi and run:
 
 ```bash
-# Public repo:
 curl -fsSL https://raw.githubusercontent.com/joseal2021/SentryVault/main/scripts/install.sh | sudo bash
-
-# Private repo (pass a read-only GitHub PAT with Contents: Read):
-export GITHUB_TOKEN="github_pat_..."
-curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://raw.githubusercontent.com/joseal2021/SentryVault/main/scripts/install.sh | \
-  sudo GITHUB_TOKEN="$GITHUB_TOKEN" bash -s -- --fs vfat
 ```
 
 Then reboot:
@@ -45,7 +38,7 @@ Then reboot:
 sudo reboot
 ```
 
-The installer detects `aarch64` vs `armv7l`, downloads the latest release binary + provisioning scripts, installs the binary to **`/data/bin/sentryvault`** (symlinked to `/usr/local/bin/sentryvault` so 1-click OTA updates survive Read-Only RootFS reboots), allocates `teslacam.img` + `music.img`, enables `dwc2` USB OTG, and starts `sentryvault.service`.
+The installer detects `aarch64` vs `armv7l`, downloads the latest release binary + `SHA256SUMS` + provisioning scripts, verifies the SHA-256 checksum & ELF header, installs SentryVault and the latest official `yt-dlp` into **`/data/bin/`** (symlinked into `/usr/local/bin/` so 1-click OTA updates survive Read-Only RootFS reboots), allocates `teslacam.img` + `music.img`, enables `dwc2` USB OTG, and starts `sentryvault.service`.
 
 *(Pass `--fs exfat` if you prefer exFAT instead of FAT32, or `--size-gb 128 --media-size-gb 32` to pick exact image sizes.)*
 
@@ -93,9 +86,12 @@ Once on **`http://sentryvault.local`** (toggle **Light / Dark** theme in the sid
    - **YouTube Music:** Search YouTube songs or paste a playlist URL to auto-grab audio with cleaned `Artist - Title` ID3v2.3 tags and embedded 600×600 square cover art.
    - **Audiobookshelf:** Connect your Audiobookshelf server, browse your visual cover shelf, and auto-grab audiobooks organized into `Author/Series/Book` folders with embedded cover art.
    - **Direct Upload & Sources:** Drag & drop `.mp3`, `.m4a`, `.m4b`, `.flac`, `.ogg`, `.wav`, or `.fseq` LightShow files, or add **Cloud/NAS Mirror**, **Navidrome/Subsonic**, or **Podcast RSS** sources.
-4. **Settings → Diagnostics & Logs → Software Updates:**
-   - Click **Check for Updates** to inspect the latest GitHub Release and **Install Update** for an atomic 1-click OTA upgrade & systemd restart.
-   - *(For private repositories, enter a fine-grained GitHub Personal Access Token with **Contents: Read-only** permission and click **Save Update Config**.)*
+4. **Settings → Wi-Fi & Retention → Dashboard Security (Optional):**
+   - Optionally set a **Dashboard Password or 4+ digit PIN** to lock the web UI on shared home Wi-Fi (uses PBKDF2-HMAC-SHA256 + `HttpOnly` session cookies).
+5. **Settings → Diagnostics & Logs:**
+   - **Software Updates:** Click **Check for Updates → Install Update** for SHA-256 verified atomic 1-click OTA upgrades & automatic `systemd` restart.
+   - **YouTube Media Engine (`yt-dlp`):** Click **Update yt-dlp** anytime to pull the latest official `yt-dlp` binary into `/data/bin/yt-dlp`.
+   - **Diagnostics (.zip):** Click **Download Diagnostics (.zip)** to export status, logs, sync history, and automatically redacted config.
 
 ---
 

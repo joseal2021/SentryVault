@@ -38,10 +38,9 @@ if [[ "${FS_TYPE}" != "exfat" && "${FS_TYPE}" != "vfat" ]]; then
   exit 1
 fi
 
-echo "==> [1/6] Installing required packages (rclone, ffmpeg, yt-dlp, xfsprogs, dnsmasq-base, exfatprogs, dosfstools, avahi-daemon, wireless-tools)..."
+echo "==> [1/6] Installing required packages (rclone, ffmpeg, xfsprogs, dnsmasq-base, exfatprogs, dosfstools, avahi-daemon, wireless-tools)..."
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates rclone ffmpeg xfsprogs dnsmasq-base exfatprogs dosfstools fdisk avahi-daemon wireless-tools network-manager
-apt-get install -y -qq yt-dlp || echo "    NOTE: yt-dlp apt package unavailable; install latest via 'curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp'"
 
 echo "==> [1b/6] Configuring NetworkManager captive portal DNS redirect + cellular passthrough..."
 mkdir -p /etc/NetworkManager/dnsmasq-shared.d
@@ -225,6 +224,23 @@ fi
 
 if [[ -f "${SCRIPT_DIR}/ro-rootfs.sh" ]]; then
   install -m 0755 "${SCRIPT_DIR}/ro-rootfs.sh" "${DATA_DIR}/bin/ro-rootfs.sh"
+fi
+
+echo "    Installing latest official yt-dlp into ${DATA_DIR}/bin/yt-dlp..."
+YTDLP_ARCH="$(uname -m)"
+case "${YTDLP_ARCH}" in
+  aarch64|arm64) YTDLP_ASSET="yt-dlp_linux_aarch64" ;;
+  armv7l|armv6l) YTDLP_ASSET="yt-dlp_linux_armv7l" ;;
+  *)             YTDLP_ASSET="yt-dlp" ;;
+esac
+if curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o "${DATA_DIR}/bin/yt-dlp.tmp"; then
+  chmod 0755 "${DATA_DIR}/bin/yt-dlp.tmp"
+  mv -f "${DATA_DIR}/bin/yt-dlp.tmp" "${DATA_DIR}/bin/yt-dlp"
+  ln -sfn "${DATA_DIR}/bin/yt-dlp" /usr/local/bin/yt-dlp
+  echo "    yt-dlp installed: $("${DATA_DIR}/bin/yt-dlp" --version 2>/dev/null || echo 'ready')"
+else
+  rm -f "${DATA_DIR}/bin/yt-dlp.tmp"
+  apt-get install -y -qq yt-dlp || echo "    NOTE: Could not download yt-dlp; use Settings -> Diagnostics -> Update yt-dlp later."
 fi
 
 if [[ -f "${SCRIPT_DIR}/sentryvault.service" && "${DATA_DIR}" == "/data" ]]; then

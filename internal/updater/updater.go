@@ -1,7 +1,10 @@
 package updater
 
 import (
+	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,17 +22,21 @@ import (
 )
 
 type ReleaseInfo struct {
-	CurrentVersion  string `json:"current_version"`
-	LatestVersion   string `json:"latest_version"`
-	UpdateAvailable bool   `json:"update_available"`
-	ReleaseName     string `json:"release_name"`
-	ReleaseNotes    string `json:"release_notes"`
-	ReleaseURL      string `json:"release_url"`
-	PublishedAt     string `json:"published_at"`
-	AssetName       string `json:"asset_name"`
-	AssetSize       int64  `json:"asset_size"`
-	AssetAPIURL     string `json:"-"`
-	AssetBrowserURL string `json:"-"`
+	CurrentVersion     string `json:"current_version"`
+	LatestVersion      string `json:"latest_version"`
+	UpdateAvailable    bool   `json:"update_available"`
+	ReleaseName        string `json:"release_name"`
+	ReleaseNotes       string `json:"release_notes"`
+	ReleaseURL         string `json:"release_url"`
+	PublishedAt        string `json:"published_at"`
+	AssetName          string `json:"asset_name"`
+	AssetSize          int64  `json:"asset_size"`
+	ChecksumAvailable  bool   `json:"checksum_available"`
+	VerifiedSHA256     string `json:"verified_sha256,omitempty"`
+	AssetAPIURL        string `json:"-"`
+	AssetBrowserURL    string `json:"-"`
+	ChecksumAPIURL     string `json:"-"`
+	ChecksumBrowserURL string `json:"-"`
 }
 
 // Updater checks GitHub Releases (supporting both public repos and private repos via PAT)
@@ -147,11 +154,15 @@ func (u *Updater) Check(ctx context.Context) (ReleaseInfo, error) {
 	}
 
 	for _, a := range ghRel.Assets {
-		if a.Name == wantAsset {
+		switch a.Name {
+		case wantAsset:
 			info.AssetSize = a.Size
 			info.AssetAPIURL = a.URL
 			info.AssetBrowserURL = a.BrowserDownloadURL
-			break
+		case "SHA256SUMS", "checksums.txt":
+			info.ChecksumAvailable = true
+			info.ChecksumAPIURL = a.URL
+			info.ChecksumBrowserURL = a.BrowserDownloadURL
 		}
 	}
 
@@ -225,11 +236,13 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 		}
 	}()
 
-	written, err := io.Copy(tmpFile, resp.Body)
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(tmpFile, hasher), resp.Body)
 	if err != nil {
 		_ = tmpFile.Close()
 		return info, fmt.Errorf("write downloaded binary: %w", err)
 	}
+	actualSHA := hex.EncodeToString(hasher.Sum(nil))
 	if err := tmpFile.Sync(); err != nil {
 		_ = tmpFile.Close()
 		return info, err
@@ -242,6 +255,19 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 	}
 	if err := validateBinaryHeader(tmpPath, runtime.GOOS); err != nil {
 		return info, err
+	}
+	if info.ChecksumAvailable {
+		expectedSHA, err := u.fetchExpectedSHA256(ctx, info, tok)
+		if err != nil {
+			return info, fmt.Errorf("fetch SHA256SUMS: %w", err)
+		}
+		if !strings.EqualFold(actualSHA, expectedSHA) {
+			return info, fmt.Errorf("SHA-256 checksum mismatch for %s: expected %s, got %s", info.AssetName, expectedSHA, actualSHA)
+		}
+		info.VerifiedSHA256 = actualSHA
+		if u.logger != nil {
+			u.logger.Info("updater", "Verified SHA-256 checksum for %s (%s...)", info.AssetName, actualSHA[:16])
+		}
 	}
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
 		return info, err
@@ -278,6 +304,66 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 		}()
 	}
 	return info, nil
+}
+
+func (u *Updater) fetchExpectedSHA256(ctx context.Context, info ReleaseInfo, tok string) (string, error) {
+	sumURL := info.ChecksumBrowserURL
+	useAPIHeader := false
+	if tok != "" && info.ChecksumAPIURL != "" {
+		sumURL = info.ChecksumAPIURL
+		useAPIHeader = true
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "SentryVault/"+u.currentVersion)
+	if useAPIHeader {
+		req.Header.Set("Accept", "application/octet-stream")
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("SHA256SUMS HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return "", err
+	}
+	return ParseSHA256Sums(string(body), info.AssetName)
+}
+
+// ParseSHA256Sums extracts the expected 64-character hex SHA-256 digest for assetName
+// from a standard sha256sum manifest (supporting optional '*' binary mode or leading path).
+func ParseSHA256Sums(manifest, assetName string) (string, error) {
+	sc := bufio.NewScanner(strings.NewReader(manifest))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		hash := strings.ToLower(fields[0])
+		name := strings.TrimPrefix(fields[1], "*")
+		name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+		if name == assetName {
+			if len(hash) != 64 {
+				return "", fmt.Errorf("invalid SHA-256 length for %s", assetName)
+			}
+			if _, err := hex.DecodeString(hash); err != nil {
+				return "", fmt.Errorf("invalid SHA-256 hex for %s", assetName)
+			}
+			return hash, nil
+		}
+	}
+	return "", fmt.Errorf("asset %q not listed in SHA256SUMS", assetName)
 }
 
 func validateBinaryHeader(path, goos string) error {

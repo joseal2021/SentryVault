@@ -34,6 +34,7 @@ type Server struct {
 	ytGrabber  *media.YTAutoGrabber
 	absGrabber *media.ABSAutoGrabber
 	updater    *updater.Updater
+	sessions   *sessionManager
 	mux        *http.ServeMux
 	randOnce   sync.Once
 	randChunk  []byte
@@ -41,11 +42,12 @@ type Server struct {
 
 func NewServer(store *config.Store, ledger *state.Ledger, engine *syncer.Engine, logger *logging.RingLogger) *Server {
 	s := &Server{
-		store:  store,
-		ledger: ledger,
-		engine: engine,
-		logger: logger,
-		mux:    http.NewServeMux(),
+		store:    store,
+		ledger:   ledger,
+		engine:   engine,
+		logger:   logger,
+		sessions: newSessionManager(),
+		mux:      http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -67,11 +69,12 @@ func (s *Server) SetUpdater(u *updater.Updater) {
 	s.updater = u
 }
 
-// Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active.
+// Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active
+// and optional session authentication when Dashboard Password/PIN is enabled.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
 		if s.wifiMgr != nil && s.wifiMgr.IsHotspotActive() {
-			p := r.URL.Path
 			allowed := p == "/setup" ||
 				strings.HasPrefix(p, "/api/wifi/") ||
 				p == "/api/status" ||
@@ -84,7 +87,21 @@ func (s *Server) Handler() http.Handler {
 				http.Redirect(w, r, "http://"+ip+"/setup", http.StatusFound)
 				return
 			}
+			s.mux.ServeHTTP(w, r)
+			return
 		}
+
+		if s.isAuthEnabled() && strings.HasPrefix(p, "/api/") {
+			openAPI := p == "/api/auth/status" || p == "/api/auth/login" || p == "/api/auth/logout"
+			if !openAPI && !s.isAuthenticated(r) {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"error":         "authentication required",
+					"auth_required": true,
+				})
+				return
+			}
+		}
+
 		s.mux.ServeHTTP(w, r)
 	})
 }
@@ -101,10 +118,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/runs", s.handleRuns)
 	s.mux.HandleFunc("GET /api/logs", s.handleLogs)
+	s.mux.HandleFunc("GET /api/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.handleAuthLogout)
+	s.mux.HandleFunc("POST /api/auth/password", s.handleAuthPassword)
 	s.mux.HandleFunc("GET /api/speedtest", s.handleSpeedTest)
 	s.mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
+	s.mux.HandleFunc("GET /api/diagnostics/bundle", s.handleDiagnosticsBundle)
 	s.mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
 	s.mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
+	s.mux.HandleFunc("GET /api/tools/ytdlp", s.handleYtDlpStatus)
+	s.mux.HandleFunc("POST /api/tools/ytdlp/update", s.handleYtDlpUpdate)
 	s.mux.HandleFunc("GET /api/viewer/events", s.handleViewerEvents)
 	s.mux.HandleFunc("POST /api/viewer/refresh", s.handleViewerRefresh)
 	s.mux.HandleFunc("GET /api/viewer/video", s.handleViewerVideo)
@@ -966,10 +990,32 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "updating",
-		"version": info.LatestVersion,
-		"message": "Downloaded " + info.LatestVersion + " — restarting SentryVault now. Reload in ~10 seconds.",
+		"status":          "updating",
+		"version":         info.LatestVersion,
+		"verified_sha256": info.VerifiedSHA256,
+		"message":         "Downloaded " + info.LatestVersion + " — restarting SentryVault now. Reload in ~10 seconds.",
 	})
+}
+
+func (s *Server) handleYtDlpStatus(w http.ResponseWriter, r *http.Request) {
+	if s.updater == nil {
+		writeError(w, http.StatusServiceUnavailable, "updater not initialized")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.updater.YtDlpStatus(r.Context()))
+}
+
+func (s *Server) handleYtDlpUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.updater == nil {
+		writeError(w, http.StatusServiceUnavailable, "updater not initialized")
+		return
+	}
+	info, err := s.updater.UpdateYtDlp(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func parseLimit(r *http.Request, def int) int {

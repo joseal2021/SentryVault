@@ -1,11 +1,13 @@
 package web
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -177,5 +179,127 @@ func TestWebServerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(absBody), "Demo Audiobooks") {
 		t.Fatalf("unexpected abs connect response: status=%d body=%s", resp.StatusCode, string(absBody))
+	}
+
+	// 7. Diagnostic ZIP bundle export (must redact secrets!)
+	cfgSec := store.Get()
+	cfgSec.Update.GitHubToken = "ghp_super_secret_token"
+	_ = store.Update(cfgSec)
+
+	resp, err = http.Get(ts.URL + "/api/diagnostics/bundle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zipBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "application/zip") {
+		t.Fatalf("unexpected bundle response: status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	if err != nil {
+		t.Fatalf("invalid zip bundle: %v", err)
+	}
+	foundFiles := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		foundFiles[f.Name] = string(b)
+	}
+	for _, want := range []string{"README.txt", "status.json", "config-redacted.json", "history.json", "logs.txt"} {
+		if _, ok := foundFiles[want]; !ok {
+			t.Fatalf("diagnostic bundle missing %s", want)
+		}
+	}
+	if strings.Contains(foundFiles["config-redacted.json"], "ghp_super_secret_token") {
+		t.Fatal("diagnostic bundle leaked unredacted secret!")
+	}
+
+	// 8. Optional Dashboard Password / PIN auth flow
+	jar, _ := cookiejar.New(nil)
+	authedClient := &http.Client{Jar: jar}
+
+	// Enable password protection
+	resp, err = authedClient.Post(ts.URL+"/api/auth/password", "application/json", strings.NewReader(`{"enabled":true,"new_password":"my-tesla-pin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enable auth failed: status=%d", resp.StatusCode)
+	}
+
+	// Unauthenticated client must get 401 on /api/status
+	resp, err = http.Get(ts.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauthenticated, got %d", resp.StatusCode)
+	}
+
+	// Authenticated client (cookie set when enabling) succeeds
+	resp, err = authedClient.Get(ts.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 with session cookie, got %d", resp.StatusCode)
+	}
+
+	// Logout -> subsequent request returns 401
+	resp, err = authedClient.Post(ts.URL+"/api/auth/logout", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	resp, err = authedClient.Get(ts.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout, got %d", resp.StatusCode)
+	}
+
+	// Wrong password rejected; right password unlocks
+	resp, err = authedClient.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"wrong"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on wrong password, got %d", resp.StatusCode)
+	}
+	resp, err = authedClient.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"my-tesla-pin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on correct login, got %d", resp.StatusCode)
+	}
+
+	// Disable password protection
+	resp, err = authedClient.Post(ts.URL+"/api/auth/password", "application/json", strings.NewReader(`{"enabled":false,"current_password":"my-tesla-pin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("disable auth failed: status=%d", resp.StatusCode)
+	}
+	resp, err = http.Get(ts.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 after disabling auth, got %d", resp.StatusCode)
 	}
 }

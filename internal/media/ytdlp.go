@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -56,6 +57,30 @@ func BuildYtDlpArgs(src config.MediaSource, cfg config.Config, targetDir, archiv
 	return args, nil
 }
 
+// ResolveYtDlpBinary returns the configured yt-dlp binary path, preferring a persistent
+// binary in <DataDir>/bin/yt-dlp (which survives Read-Only RootFS reboots and supports
+// 1-click updates) before falling back to "yt-dlp" on PATH.
+func ResolveYtDlpBinary(cfg config.Config) string {
+	bin := strings.TrimSpace(cfg.Media.YtDlpBinary)
+	if bin != "" && bin != "yt-dlp" && bin != "yt-dlp.exe" {
+		return bin
+	}
+	if dataDir := strings.TrimSpace(cfg.Device.DataDir); dataDir != "" {
+		name := "yt-dlp"
+		if runtime.GOOS == "windows" {
+			name = "yt-dlp.exe"
+		}
+		candidate := filepath.Join(dataDir, "bin", name)
+		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+			return candidate
+		}
+	}
+	if bin != "" {
+		return bin
+	}
+	return "yt-dlp"
+}
+
 func (s *Syncer) syncYtDlp(ctx context.Context, cfg config.Config, src config.MediaSource, mediaRoot string) (SyncResult, error) {
 	plFolder := sanitizeSegment(src.Name)
 	if plFolder == "" {
@@ -77,10 +102,7 @@ func (s *Syncer) syncYtDlp(ctx context.Context, cfg config.Config, src config.Me
 		return SyncResult{}, err
 	}
 
-	binary := cfg.Media.YtDlpBinary
-	if binary == "" {
-		binary = "yt-dlp"
-	}
+	binary := ResolveYtDlpBinary(cfg)
 
 	before := countFiles(targetDir)
 	out, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()

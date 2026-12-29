@@ -49,4 +49,13 @@ if ($All) {
     Build-Target -GOOS "windows" -GOARCH "amd64" -OutputName "sentryvault-windows-amd64.exe"
 }
 
+$sumLines = Get-ChildItem $DistDir -File | Where-Object { $_.Name -like 'sentryvault-*' -and $_.Name -notlike '*~' } | Sort-Object Name | ForEach-Object {
+    $h = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLowerInvariant()
+    "$h  $($_.Name)"
+}
+if ($sumLines) {
+    [System.IO.File]::WriteAllText((Join-Path $DistDir "SHA256SUMS"), ($sumLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host "  -> $(Join-Path $DistDir 'SHA256SUMS')" -ForegroundColor Green
+}
+
 Write-Host "`nDone! Copy dist\sentryvault-linux-arm64 to your Pi Zero 2 W." -ForegroundColor Green
