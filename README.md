@@ -1,38 +1,187 @@
-# SentryVault
+<div align="center">
 
-**SentryVault** is a lightweight, zero-CGO **Go** daemon and embedded Web Dashboard built for the **Raspberry Pi Zero 2 W** to turn a high-endurance microSD card into a self-backing-up TeslaCam / Sentry Mode & In-Car Media USB drive.
+<img src="docs/banner.svg" alt="SentryVault — Dual-LUN TeslaCam Cloud Backup & In-Car Media Appliance" width="100%" />
 
-## Features
-- **Dual-LUN USB Mass Storage Emulation (`dwc2` ConfigFS):**
-  - **LUN 0 (`teslacam.img`, Read-Write):** Native Tesla Dashcam & Sentry Mode recording.
-  - **LUN 1 (`music.img`, Read-Only to Tesla):** Dedicated USB Media Drive for **Music, Audiobooks, Podcasts, Boombox & LightShow** with zero corruption risk from the car.
-- **Zero-Downtime XFS Reflink Snapshots & Corruption Protection:** Supports instant copy-on-write XFS snapshots (so Tesla keeps recording uninterrupted during uploads) alongside write-idle detection (`file-storage` I/O monitoring), `fsck`, and guaranteed USB re-attach.
-- **Multi-Destination Dashcam Backups via `rclone`:** Supports **SMB/NAS**, **SFTP**, **Google Drive**, **S3-compatible** (AWS S3, Cloudflare R2, Backblaze B2, MinIO), and any **custom `rclone` backend** simultaneously with per-destination folder filters (`SentryClips`, `SavedClips`, `RecentClips`).
-- **4-Camera Synced Dashcam Viewer:** Stream synchronized Front, Rear, Left, and Right Tesla camera angles straight in the browser with automatic pure-Go MP4 `ctts` atom patching.
-- **YouTube Music Search & Auto-Grab Studio:** Search songs or subscribe to YouTube playlists directly from the dashboard; automatically cleans noisy YouTube titles into proper `Artist` / `Title` ID3v2.3 tags and embeds 600×600 square album artwork for Tesla's media player.
-- **Audiobookshelf Auto-Grab Studio:** Browse your Audiobookshelf library on a visual cover shelf and auto-grab books organized into `Author/Series/Book` folders with embedded covers—plus support for **Direct Drag-and-Drop Uploads**, **Cloud/NAS Mirror**, **Navidrome/Subsonic**, and **Podcast RSS Feeds**.
-- **First-Boot Wi-Fi Hotspot & Captive Portal:** Broadcasts `SentryVault-Setup` on first boot (with automatic rollback on bad credentials and `brcmfmac` Wi-Fi watchdog recovery).
-- **1-Click OTA Self-Updater (GitHub Releases):** Check for new releases and atomically upgrade `/data/bin/sentryvault` directly from **Settings → Diagnostics & Logs** (persists even under Read-Only RootFS, with optional read-only PAT support for private repos).
-- **Mercury Light & Dark App Shell UI (`http://sentryvault.local`):** Single static binary (~15–25 MB RAM) with embedded Light/Dark dashboard, live telemetry, Wi-Fi speed test, notifications (**Discord** with `thumb.png`, **Telegram**, **ntfy**, **Webhook**), and live log tailing.
-- **Power-Loss Resilience:** Atomic `write → fsync → rename` config/ledger persistence plus `scripts/ro-rootfs.sh` OverlayFS helper for sudden Tesla sleep power-offs.
+<br />
 
-## Quick Start
+[![Release](https://img.shields.io/github/v/release/joseal2021/SentryVault?style=flat-square&color=5266eb)](https://github.com/joseal2021/SentryVault/releases/latest)
+[![Build & Test](https://github.com/joseal2021/SentryVault/actions/workflows/build.yml/badge.svg)](https://github.com/joseal2021/SentryVault/actions/workflows/build.yml)
+[![Go Version](https://img.shields.io/badge/Go-1.22%2B%20(Zero%20CGO)-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
+[![Hardware](https://img.shields.io/badge/Hardware-Pi%20Zero%202%20W-C51A4A?style=flat-square&logo=raspberrypi&logoColor=white)](docs/setup-guide.md)
+[![License: MIT](https://img.shields.io/github/license/joseal2021/SentryVault?style=flat-square&color=22c55e)](LICENSE)
 
-### One-Command Raspberry Pi Install
+**Turn a $15 Raspberry Pi Zero 2 W and a high-endurance microSD card into an automatic TeslaCam cloud backup drive, 4-camera clip viewer, and in-car Music & Audiobook sync hub.**
+
+*Single zero-CGO Go binary · ~15–25 MB RAM · Zero external database · Built-in Light & Dark Web Dashboard*
+
+[Quick Install](#-quick-install-raspberry-pi-zero-2-w) · [Features](#-key-features) · [Architecture](#-how-it-works) · [Setup Guide](docs/setup-guide.md) · [Local Mock Mode](#-local-development--mock-mode)
+
+</div>
+
+---
+
+## Why SentryVault?
+
+Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new songs gets old fast. **SentryVault** emulates two independent USB drives over the Pi Zero 2 W's OTG port so your Tesla records Dashcam/Sentry clips and plays your music/audiobooks natively—while SentryVault automatically backs up footage and refreshes your media library the moment you park on home Wi-Fi.
+
+---
+
+## Key Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Dashcam & Cloud Backup
+- **Dual-LUN USB Mass Storage (`dwc2` ConfigFS):** Exposes `TESLACAM` (Read-Write) on LUN 0 and `TESLAMEDIA` (Read-Only to Tesla) on LUN 1 simultaneously.
+- **Zero-Downtime XFS Reflink Snapshots:** Takes instant copy-on-write snapshots on XFS `/data` partitions so your Tesla keeps recording while backups upload.
+- **Corruption & Power-Loss Protection:** Monitors Linux `file-storage` write-idle state, runs `fsck`, guarantees USB re-attach via `defer`, uses atomic `write → fsync → rename` state files, and includes a Read-Only RootFS OverlayFS helper (`ro-rootfs.sh`).
+- **Multi-Destination `rclone` Engine:** Back up to **SMB/NAS**, **SFTP**, **Google Drive**, **S3 / R2 / B2 / MinIO**, or any **custom `rclone` backend** simultaneously with per-destination folder filters (`SentryClips`, `SavedClips`, `RecentClips`).
+- **Smart Auto-Pruning:** Reclaims space by age or capacity threshold while refusing to delete any clip that hasn't been verified uploaded.
+
+</td>
+<td width="50%" valign="top">
+
+### Media Studios, Viewer & Appliance UX
+- **4-Camera Synced Dashcam Viewer:** Watch synchronized Front, Rear, Left, and Right Tesla angles in the browser with pure-Go MP4 `ctts` atom patching.
+- **YouTube Music Search & Auto-Grab Studio:** Search songs or subscribe to YouTube playlists directly from the dashboard—automatically cleans titles into proper `Artist` / `Title` ID3v2.3 tags and embeds 600×600 square cover art for Tesla's media player.
+- **Audiobookshelf Auto-Grab Studio:** Browse your Audiobookshelf library on a visual cover shelf and sync books into `Author/Series/Book` folders with embedded cover art.
+- **More Media Sources:** Drag-and-drop direct uploads (`.mp3`, `.m4a`, `.m4b`, `.flac`, `.ogg`, `.wav`, `.fseq` LightShow), Cloud/NAS mirror, Navidrome/Subsonic playlists, and Podcast RSS feeds.
+- **First-Boot Wi-Fi Captive Portal & 1-Click OTA:** Broadcasts `SentryVault-Setup` on first boot (with rollback on bad credentials and `brcmfmac` Wi-Fi watchdog) and updates itself atomically from GitHub Releases inside **Settings → Diagnostics & Logs**.
+
+</td>
+</tr>
+</table>
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    subgraph Car["Tesla Vehicle"]
+        MCU["Tesla MCU<br/>Dashcam & USB Media"]
+    end
+
+    subgraph Pi["Raspberry Pi Zero 2 W (SentryVault)"]
+        OTG["dwc2 ConfigFS<br/>Dual-LUN USB OTG"]
+        LUN0["LUN 0: teslacam.img<br/>(Read-Write)"]
+        LUN1["LUN 1: music.img<br/>(Read-Only to Car)"]
+        SNAP["Zero-Downtime<br/>XFS Snapshot"]
+        UI["Mercury Web UI<br/>Light & Dark (:80)"]
+    end
+
+    subgraph Home["Home Wi-Fi & Cloud"]
+        CLOUD["NAS / SMB · SFTP<br/>Google Drive · S3 / R2 / B2"]
+        MEDIA["YouTube Music · Audiobookshelf<br/>Subsonic · Podcasts"]
+        ALERT["Discord · Telegram<br/>ntfy · Webhook"]
+    end
+
+    MCU <-->|"USB Data Cable<br/>(Pi USB Port)"| OTG
+    OTG --> LUN0
+    OTG --> LUN1
+    LUN0 --> SNAP
+    SNAP -->|"rclone sync"| CLOUD
+    SNAP -->|"event.json + thumb.png"| ALERT
+    MEDIA -->|"Auto-Grab + Clean ID3 + Covers"| LUN1
+    UI -.->|"http://sentryvault.local"| Pi
+```
+
+---
+
+## Supported Integrations
+
+| Category | Supported Backends / Sources |
+| :--- | :--- |
+| **Dashcam Backup Destinations** | Home NAS (SMB/CIFS), Linux Server (SFTP), Google Drive, AWS S3, Cloudflare R2, Backblaze B2, MinIO, any custom `rclone` backend (70+ providers) |
+| **Media & Audio Sources** | YouTube Music Search & Playlists (`yt-dlp`), Audiobookshelf, Navidrome / Jellyfin / Subsonic, Podcast RSS Feeds, Cloud/NAS Folder Mirror, Direct Browser Drag-and-Drop |
+| **Push Notifications** | Discord (with `thumb.png` snapshot & `event.json` location/camera metadata), Telegram, ntfy, Generic JSON Webhooks |
+
+---
+
+## Quick Install (Raspberry Pi Zero 2 W)
+
+> [!IMPORTANT]
+> When plugging the Pi Zero 2 W into your Tesla, use a **short micro-USB DATA cable** connected to the Pi's inner **`USB`** port — **not** `PWR IN`.
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** to a high-endurance microSD card using **Raspberry Pi Imager** (enable SSH and set hostname `sentryvault`).
+2. SSH into your Pi (`ssh pi@sentryvault.local`) and run the one-command installer:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/joseal2021/SentryVault/main/scripts/install.sh | sudo bash
 ```
-*(For private repos, pass `GITHUB_TOKEN` — see [docs/setup-guide.md](docs/setup-guide.md).)*
 
-### Test Locally on Windows (Mock Mode)
-```powershell
+3. Reboot the Pi:
+
+```bash
+sudo reboot
+```
+
+4. Open **`http://sentryvault.local`** on your home Wi-Fi (or connect to the **`SentryVault-Setup`** Wi-Fi hotspot if you skipped Wi-Fi during flashing).
+
+> [!TIP]
+> For maximum SD card longevity and zero-downtime snapshots, place `/data` on a dedicated XFS partition (`mkfs.xfs -m reflink=1`) and enable Read-Only RootFS after setup with `sudo bash /data/bin/ro-rootfs.sh enable`. OTA updates install to `/data/bin/sentryvault` so they persist across reboots even with Read-Only RootFS enabled.
+
+See the complete step-by-step hardware, partitioning, and Tesla setup walkthrough in **[docs/setup-guide.md](docs/setup-guide.md)**.
+
+---
+
+## 1-Click Over-The-Air (OTA) Updates
+
+Once installed, you never need to re-flash or manually copy binaries again:
+1. Open **`http://sentryvault.local`** → **Settings → Diagnostics & Logs → Software Updates**.
+2. Click **Check for Updates**.
+3. Click **Install Update** — SentryVault downloads the matching `arm64`/`armv7` release binary, verifies its ELF header, atomically swaps `/data/bin/sentryvault` (keeping `.bak`), and cleanly restarts via `systemd`.
+
+---
+
+## Local Development & Mock Mode
+
+You can run and test the entire SentryVault daemon, Mercury Light/Dark UI, sync engine, pruner, and media studios locally on **Windows, macOS, or Linux** without a Raspberry Pi:
+
+```bash
+# Run the full unit test suite (pure Go stdlib, zero third-party deps)
 go test ./...
+
+# Launch the dashboard in local mock mode (seeds sample TeslaCam clips automatically)
 go run ./cmd/sentryvault -mock -listen :8080
 ```
-Open `http://localhost:8080`.
 
-### Cross-Compile for Raspberry Pi Zero 2 W
+Then open **`http://localhost:8080`**.
+
+<details>
+<summary><strong>Cross-Compile & Project Structure</strong></summary>
+
+### Cross-Compile Binaries (PowerShell)
 ```powershell
+# Build Raspberry Pi Zero 2 W (ARM64), ARMv7, and Windows AMD64 binaries
 .\scripts\build.ps1 -All -Version v0.2.0
 ```
-See [docs/setup-guide.md](docs/setup-guide.md) for complete Pi flashing, provisioning, Read-Only RootFS, and Tesla setup instructions.
+
+### Repository Layout
+```text
+cmd/sentryvault/       Entrypoint, flags, lifecycle & version stamping
+internal/
+  config/              Atomic config store & credential redaction
+  gadget/              Linux ConfigFS Dual-LUN USB Mass Storage controller
+  media/               YouTube Studio, Audiobookshelf Studio, ID3/cover tagger, MP4 ctts patcher
+  notify/              Discord, Telegram, ntfy & Webhook notifications
+  state/               Crash-safe upload ledger & sync history
+  storage/             Loopback MBR mounting, write-idle monitor, XFS reflink snapshots
+  syncer/              Orchestration engine & smart retention pruner
+  system/              Pi Zero 2 W VM tuning, CPU temp/UDC telemetry, ACT LED status
+  updater/             GitHub Releases checker & atomic binary self-updater
+  uploader/            rclone multi-destination backend generator & progress parser
+  web/                 Embedded Mercury Light/Dark SPA, Captive Portal & REST API
+  wifi/                First-boot AP hotspot, captive portal & brcmfmac watchdog
+scripts/               install.sh, setup-pi.sh, ro-rootfs.sh, sentryvault.service, build.ps1
+docs/                  setup-guide.md & visual assets
+```
+
+</details>
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
