@@ -21,10 +21,14 @@ import (
 	"sentryvault/internal/storage"
 	"sentryvault/internal/syncer"
 	"sentryvault/internal/system"
+	"sentryvault/internal/updater"
 	"sentryvault/internal/uploader"
 	"sentryvault/internal/wifi"
 	"sentryvault/internal/web"
 )
+
+// Version is stamped at build time via -ldflags "-X main.Version=v0.2.0".
+var Version = "dev"
 
 func main() {
 	defaultData := "/data"
@@ -40,7 +44,7 @@ func main() {
 	flag.Parse()
 
 	logger := logging.NewRingLogger(500, os.Stdout)
-	logger.Info("main", "Starting SentryVault (os=%s arch=%s mock=%v)", runtime.GOOS, runtime.GOARCH, *mockMode)
+	logger.Info("main", "Starting SentryVault %s (os=%s arch=%s mock=%v)", Version, runtime.GOOS, runtime.GOARCH, *mockMode)
 
 	absData, err := filepath.Abs(*dataDir)
 	if err != nil {
@@ -132,14 +136,37 @@ func main() {
 		snapMgr.SetMockViewerRoot(cfg.Storage.MockMediaDir)
 	}
 
+	ytStore, err := media.NewYTPlaylistStore(filepath.Join(absData, "state", "yt_playlists.json"))
+	if err != nil {
+		logger.Error("main", "load yt playlists: %v", err)
+		os.Exit(1)
+	}
+	ytGrabber := media.NewYTAutoGrabber(store, ytStore, logger)
+
+	absStore, err := media.NewABSStore(filepath.Join(absData, "state", "audiobookshelf.json"))
+	if err != nil {
+		logger.Error("main", "load audiobookshelf store: %v", err)
+		os.Exit(1)
+	}
+	absGrabber := media.NewABSAutoGrabber(store, absStore, nil, logger)
+
 	engine := syncer.NewEngine(store, ledger, gadgetCtrl, mounter, wifiMon, up, notifier, logger)
 	engine.SetSnapshots(snapMgr)
 	if mediaMounter != nil {
-		engine.SetMedia(mediaMounter, media.NewSyncer(nil, logger))
+		mSyncer := media.NewSyncer(nil, logger)
+		mSyncer.SetYTPlaylists(ytStore)
+		mSyncer.SetABSStore(absStore)
+		engine.SetMedia(mediaMounter, mSyncer)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	selfUpdater := updater.New(Version, store, nil, logger)
+	selfUpdater.SetRestartFunc(func() {
+		logger.Info("updater", "Triggering graceful shutdown for systemd restart...")
+		stop()
+	})
 
 	if !cfg.Device.MockMode {
 		if notes := system.ApplyPiZero2WTuning(ctx); len(notes) > 0 {
@@ -149,10 +176,15 @@ func main() {
 	}
 
 	go wifiMgr.EnsureBootConnectivity(ctx)
+	ytGrabber.Start(ctx)
+	absGrabber.Start(ctx)
 	engine.Start(ctx)
 
 	webSrv := web.NewServer(store, ledger, engine, logger)
 	webSrv.SetWiFiManager(wifiMgr)
+	webSrv.SetYTGrabber(ytGrabber)
+	webSrv.SetABSGrabber(absGrabber)
+	webSrv.SetUpdater(selfUpdater)
 	httpSrv := &http.Server{
 		Addr:              cfg.Device.ListenAddr,
 		Handler:           webSrv.Handler(),

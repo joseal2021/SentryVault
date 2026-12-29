@@ -30,9 +30,15 @@ jobs:
       - name: Cross-compile Pi Zero 2 W (ARM64), ARMv7, and Windows
         run: |
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/sentryvault-linux-arm64 ./cmd/sentryvault
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o dist/sentryvault-linux-armv7 ./cmd/sentryvault
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/sentryvault-windows-amd64.exe ./cmd/sentryvault
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          echo "Building SentryVault version: ${VERSION}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o dist/sentryvault-linux-arm64 ./cmd/sentryvault
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o dist/sentryvault-linux-armv7 ./cmd/sentryvault
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${VERSION}" -o dist/sentryvault-windows-amd64.exe ./cmd/sentryvault
           ls -lh dist/
 
       - name: Upload Build Artifacts
@@ -41,8 +47,13 @@ jobs:
           name: sentryvault-binaries
           path: dist/*
 
-      - name: Attach Binaries to Tag Release
+      - name: Attach Binaries & Pi Scripts to Tag Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: |
+            dist/*
+            scripts/install.sh
+            scripts/setup-pi.sh
+            scripts/ro-rootfs.sh
+            scripts/sentryvault.service

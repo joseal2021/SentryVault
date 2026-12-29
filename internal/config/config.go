@@ -19,8 +19,14 @@ type Config struct {
 	WiFi          WiFiConfig            `json:"wifi"`
 	Sync          SyncConfig            `json:"sync"`
 	Retention     RetentionConfig       `json:"retention"`
+	Update        UpdateConfig          `json:"update"`
 	Destinations  []Destination         `json:"destinations"`
 	Notifications []NotificationChannel `json:"notifications"`
+}
+
+type UpdateConfig struct {
+	Repo        string `json:"repo"`                   // e.g. "joseal2021/SentryVault"
+	GitHubToken string `json:"github_token,omitempty"` // optional fine-grained read-only PAT for private repos
 }
 
 type MediaConfig struct {
@@ -291,6 +297,9 @@ func DefaultConfig(dataDir string) Config {
 			DeleteOnlyUploaded: true,
 			PruneRecentClips:   false,
 		},
+		Update: UpdateConfig{
+			Repo: "joseal2021/SentryVault",
+		},
 		Destinations:  []Destination{},
 		Notifications: []NotificationChannel{},
 	}
@@ -532,6 +541,9 @@ func (c Config) Sanitized() Config {
 	if cp.WiFi.HotspotPassword != "" {
 		cp.WiFi.HotspotPassword = RedactedSecret
 	}
+	if cp.Update.GitHubToken != "" {
+		cp.Update.GitHubToken = RedactedSecret
+	}
 
 	return cp
 }
@@ -615,6 +627,9 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 	}
 	if incoming.WiFi.HotspotPassword == RedactedSecret {
 		incoming.WiFi.HotspotPassword = existing.WiFi.HotspotPassword
+	}
+	if incoming.Update.GitHubToken == RedactedSecret {
+		incoming.Update.GitHubToken = existing.Update.GitHubToken
 	}
 }
 

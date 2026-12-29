@@ -18,6 +18,7 @@ import (
 	"sentryvault/internal/state"
 	"sentryvault/internal/storage"
 	"sentryvault/internal/syncer"
+	"sentryvault/internal/updater"
 	"sentryvault/internal/wifi"
 )
 
@@ -25,14 +26,17 @@ import (
 var staticFS embed.FS
 
 type Server struct {
-	store     *config.Store
-	ledger    *state.Ledger
-	engine    *syncer.Engine
-	logger    *logging.RingLogger
-	wifiMgr   *wifi.Manager
-	mux       *http.ServeMux
-	randOnce  sync.Once
-	randChunk []byte
+	store      *config.Store
+	ledger     *state.Ledger
+	engine     *syncer.Engine
+	logger     *logging.RingLogger
+	wifiMgr    *wifi.Manager
+	ytGrabber  *media.YTAutoGrabber
+	absGrabber *media.ABSAutoGrabber
+	updater    *updater.Updater
+	mux        *http.ServeMux
+	randOnce   sync.Once
+	randChunk  []byte
 }
 
 func NewServer(store *config.Store, ledger *state.Ledger, engine *syncer.Engine, logger *logging.RingLogger) *Server {
@@ -49,6 +53,18 @@ func NewServer(store *config.Store, ledger *state.Ledger, engine *syncer.Engine,
 
 func (s *Server) SetWiFiManager(mgr *wifi.Manager) {
 	s.wifiMgr = mgr
+}
+
+func (s *Server) SetYTGrabber(g *media.YTAutoGrabber) {
+	s.ytGrabber = g
+}
+
+func (s *Server) SetABSGrabber(g *media.ABSAutoGrabber) {
+	s.absGrabber = g
+}
+
+func (s *Server) SetUpdater(u *updater.Updater) {
+	s.updater = u
 }
 
 // Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active.
@@ -87,12 +103,33 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/logs", s.handleLogs)
 	s.mux.HandleFunc("GET /api/speedtest", s.handleSpeedTest)
 	s.mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
+	s.mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
 	s.mux.HandleFunc("GET /api/viewer/events", s.handleViewerEvents)
 	s.mux.HandleFunc("POST /api/viewer/refresh", s.handleViewerRefresh)
 	s.mux.HandleFunc("GET /api/viewer/video", s.handleViewerVideo)
 	s.mux.HandleFunc("GET /api/media/staging", s.handleListStagedMedia)
 	s.mux.HandleFunc("POST /api/media/upload", s.handleUploadMedia)
 	s.mux.HandleFunc("DELETE /api/media/staging", s.handleDeleteStagedMedia)
+	s.mux.HandleFunc("POST /api/media/yt/search", s.handleYTSearch)
+	s.mux.HandleFunc("GET /api/media/yt/playlists", s.handleYTListPlaylists)
+	s.mux.HandleFunc("POST /api/media/yt/playlists", s.handleYTCreatePlaylist)
+	s.mux.HandleFunc("DELETE /api/media/yt/playlists/{id}", s.handleYTDeletePlaylist)
+	s.mux.HandleFunc("POST /api/media/yt/playlists/{id}/tracks", s.handleYTAddTracks)
+	s.mux.HandleFunc("PATCH /api/media/yt/playlists/{id}/tracks/{vid}", s.handleYTEditTrack)
+	s.mux.HandleFunc("DELETE /api/media/yt/playlists/{id}/tracks/{vid}", s.handleYTRemoveTrack)
+	s.mux.HandleFunc("POST /api/media/yt/playlists/{id}/tracks/{vid}/retry", s.handleYTRetryTrack)
+	s.mux.HandleFunc("POST /api/media/yt/watch/check", s.handleYTCheckWatched)
+	s.mux.HandleFunc("POST /api/media/yt/pause", s.handleYTPause)
+	s.mux.HandleFunc("GET /api/media/abs/state", s.handleABSState)
+	s.mux.HandleFunc("POST /api/media/abs/connect", s.handleABSConnect)
+	s.mux.HandleFunc("PUT /api/media/abs/settings", s.handleABSSettings)
+	s.mux.HandleFunc("GET /api/media/abs/browse", s.handleABSBrowse)
+	s.mux.HandleFunc("GET /api/media/abs/cover", s.handleABSCover)
+	s.mux.HandleFunc("POST /api/media/abs/queue", s.handleABSQueue)
+	s.mux.HandleFunc("DELETE /api/media/abs/queue/{id}", s.handleABSRemove)
+	s.mux.HandleFunc("POST /api/media/abs/queue/{id}/retry", s.handleABSRetry)
+	s.mux.HandleFunc("POST /api/media/abs/check", s.handleABSCheck)
 	s.mux.HandleFunc("GET /setup", s.handleSetupPage)
 	s.mux.HandleFunc("GET /api/wifi/setup", s.handleWiFiSetupState)
 	s.mux.HandleFunc("POST /api/wifi/scan", s.handleWiFiScan)
@@ -106,7 +143,18 @@ func (s *Server) routes() {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.engine.Snapshot())
+	snap := s.engine.Snapshot()
+	ver := "dev"
+	if s.updater != nil {
+		ver = s.updater.CurrentVersion()
+	}
+	writeJSON(w, http.StatusOK, struct {
+		syncer.StatusSnapshot
+		Version string `json:"version"`
+	}{
+		StatusSnapshot: snap,
+		Version:        ver,
+	})
 }
 
 func (s *Server) handleSyncNow(w http.ResponseWriter, _ *http.Request) {
@@ -495,6 +543,433 @@ func (s *Server) handleViewerVideo(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "video/mp4")
 	http.ServeContent(w, r, file, info.ModTime(), patched)
+}
+
+func (s *Server) handleYTSearch(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	var body struct {
+		Query string `json:"query"`
+		Limit int    `json:"limit"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid search JSON")
+		return
+	}
+	results, mockFallback, err := s.ytGrabber.Search(r.Context(), body.Query, body.Limit)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"results":       results,
+		"mock_fallback": mockFallback,
+	})
+}
+
+func (s *Server) handleYTListPlaylists(w http.ResponseWriter, _ *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"paused":    s.ytGrabber.IsPaused(),
+		"playlists": s.ytGrabber.Playlists().List(),
+	})
+}
+
+func (s *Server) handleYTCreatePlaylist(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	var body struct {
+		Name         string `json:"name"`
+		AudioFormat  string `json:"audio_format"`
+		AudioQuality string `json:"audio_quality"`
+		AutoWatchURL string `json:"auto_watch_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid playlist JSON")
+		return
+	}
+	pl, err := s.ytGrabber.Playlists().CreatePlaylist(body.Name, body.AudioFormat, body.AudioQuality, body.AutoWatchURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(pl.AutoWatchURL) != "" {
+		go s.ytGrabber.CheckWatchedPlaylists(r.Context())
+	}
+	writeJSON(w, http.StatusCreated, pl)
+}
+
+func (s *Server) handleYTDeletePlaylist(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	id := r.PathValue("id")
+	if err := s.ytGrabber.Playlists().DeletePlaylist(id); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+func (s *Server) handleYTAddTracks(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	id := r.PathValue("id")
+	var body struct {
+		Tracks []media.SearchResult `json:"tracks"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid tracks JSON")
+		return
+	}
+	added, err := s.ytGrabber.Playlists().AddTracks(id, body.Tracks)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if added > 0 {
+		s.ytGrabber.Wake()
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"added": added})
+}
+
+func (s *Server) handleYTEditTrack(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	var body struct {
+		Title  string `json:"title"`
+		Artist string `json:"artist"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	tr, err := s.ytGrabber.EditTrackMetadata(r.Context(), r.PathValue("id"), r.PathValue("vid"), body.Title, body.Artist)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, tr)
+}
+
+func (s *Server) handleYTRemoveTrack(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	id := r.PathValue("id")
+	vid := r.PathValue("vid")
+	rel, err := s.ytGrabber.Playlists().RemoveTrack(id, vid)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if rel != "" {
+		_ = media.DeleteStagedFile(s.store.Get().Media.StagingDir, rel)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"removed": vid})
+}
+
+func (s *Server) handleYTRetryTrack(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	if err := s.ytGrabber.Playlists().RetryTrack(r.PathValue("id"), r.PathValue("vid")); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.ytGrabber.Wake()
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "requeued"})
+}
+
+func (s *Server) handleYTCheckWatched(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	added := s.ytGrabber.CheckWatchedPlaylists(r.Context())
+	writeJSON(w, http.StatusOK, map[string]int{"added": added})
+}
+
+func (s *Server) handleYTPause(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "YouTube grabber not initialized")
+		return
+	}
+	var body struct {
+		Paused bool `json:"paused"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	s.ytGrabber.SetPaused(body.Paused)
+	writeJSON(w, http.StatusOK, map[string]bool{"paused": body.Paused})
+}
+
+func (s *Server) handleABSState(w http.ResponseWriter, _ *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	st := s.absGrabber.Store()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"connection":    st.GetConnection().Sanitized(),
+		"paused":        s.absGrabber.IsPaused(),
+		"last_check_at": st.LastCheckAt(),
+		"books":         st.ListBooks(),
+	})
+}
+
+func (s *Server) handleABSConnect(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	var body struct {
+		ServerURL string `json:"server_url"`
+		APIKey    string `json:"api_key"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+
+	token := strings.TrimSpace(body.APIKey)
+	if token == "" && strings.TrimSpace(body.Username) != "" && body.ServerURL != "demo" {
+		var err error
+		token, err = s.absGrabber.Login(r.Context(), body.ServerURL, body.Username, body.Password)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+	}
+
+	cur := s.absGrabber.Store().GetConnection()
+	cur.ServerURL = strings.TrimSpace(body.ServerURL)
+	if token != "" {
+		cur.APIKey = token
+	}
+	if err := s.absGrabber.Store().SaveConnection(cur); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	libs, err := s.absGrabber.BrowseLibraries(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+
+	if cur.LibraryID == "" && len(libs) > 0 {
+		for _, l := range libs {
+			if l.MediaType == "book" {
+				cur.LibraryID = l.ID
+				break
+			}
+		}
+		if cur.LibraryID == "" {
+			cur.LibraryID = libs[0].ID
+		}
+		_ = s.absGrabber.Store().SaveConnection(cur)
+	}
+
+	cols, _ := s.absGrabber.BrowseCollections(r.Context(), cur.LibraryID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"connection":  s.absGrabber.Store().GetConnection().Sanitized(),
+		"libraries":   libs,
+		"collections": cols,
+	})
+}
+
+func (s *Server) handleABSSettings(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	var next media.ABSConnection
+	if err := json.NewDecoder(r.Body).Decode(&next); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid settings JSON")
+		return
+	}
+	if err := s.absGrabber.Store().SaveConnection(next); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if next.AutoGrabInProg || next.AutoGrabCollect {
+		go func() { _, _ = s.absGrabber.CheckAutoGrabRules(r.Context()) }()
+	}
+	cols, _ := s.absGrabber.BrowseCollections(r.Context(), next.LibraryID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"connection":  s.absGrabber.Store().GetConnection().Sanitized(),
+		"collections": cols,
+	})
+}
+
+func (s *Server) handleABSBrowse(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	q := r.URL.Query()
+	conn := s.absGrabber.Store().GetConnection()
+	mode := q.Get("mode")
+	if mode == "" {
+		mode = "in_progress"
+	}
+	libID := q.Get("library_id")
+	if libID == "" {
+		libID = conn.LibraryID
+	}
+	colID := q.Get("collection_id")
+	if colID == "" {
+		colID = conn.CollectionID
+	}
+
+	books, err := s.absGrabber.BrowseBooks(r.Context(), mode, libID, colID, q.Get("q"))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"books": books})
+}
+
+func (s *Server) handleABSCover(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		http.NotFound(w, r)
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		http.NotFound(w, r)
+		return
+	}
+	data, ct, err := s.absGrabber.FetchCover(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func (s *Server) handleABSQueue(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	var body struct {
+		Books []media.ABSBookSummary `json:"books"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid books JSON")
+		return
+	}
+	added, err := s.absGrabber.Store().QueueBooks(body.Books)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if added > 0 {
+		s.absGrabber.Wake()
+	}
+	writeJSON(w, http.StatusAccepted, map[string]int{"added": added})
+}
+
+func (s *Server) handleABSRemove(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	id := r.PathValue("id")
+	rel, err := s.absGrabber.Store().RemoveBook(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if rel != "" {
+		clean := filepath.Clean(filepath.FromSlash(rel))
+		if !strings.HasPrefix(clean, "..") && !filepath.IsAbs(clean) {
+			_ = os.RemoveAll(filepath.Join(s.store.Get().Media.StagingDir, clean))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"removed": id})
+}
+
+func (s *Server) handleABSRetry(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	if err := s.absGrabber.Store().RetryBook(r.PathValue("id")); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.absGrabber.Wake()
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "requeued"})
+}
+
+func (s *Server) handleABSCheck(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	added, err := s.absGrabber.CheckAutoGrabRules(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"added": added})
+}
+
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if s.updater == nil {
+		writeError(w, http.StatusServiceUnavailable, "self-updater not initialized")
+		return
+	}
+	info, err := s.updater.Check(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if s.updater == nil {
+		writeError(w, http.StatusServiceUnavailable, "self-updater not initialized")
+		return
+	}
+	info, err := s.updater.Apply(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "updating",
+		"version": info.LatestVersion,
+		"message": "Downloaded " + info.LatestVersion + " — restarting SentryVault now. Reload in ~10 seconds.",
+	})
 }
 
 func parseLimit(r *http.Request, def int) int {

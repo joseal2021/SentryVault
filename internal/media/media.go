@@ -43,8 +43,10 @@ var AllowedMediaExtensions = map[string]bool{
 }
 
 type Syncer struct {
-	client *http.Client
-	logger *logging.RingLogger
+	client      *http.Client
+	logger      *logging.RingLogger
+	ytPlaylists *YTPlaylistStore
+	absStore    *ABSStore
 }
 
 func NewSyncer(client *http.Client, logger *logging.RingLogger) *Syncer {
@@ -55,6 +57,14 @@ func NewSyncer(client *http.Client, logger *logging.RingLogger) *Syncer {
 		client: client,
 		logger: logger,
 	}
+}
+
+func (s *Syncer) SetYTPlaylists(pl *YTPlaylistStore) {
+	s.ytPlaylists = pl
+}
+
+func (s *Syncer) SetABSStore(abs *ABSStore) {
+	s.absStore = abs
 }
 
 func (s *Syncer) logInfo(format string, args ...any) {
@@ -200,6 +210,12 @@ func (s *Syncer) FlushStaging(stagingDir, mediaRoot string) (int, int64, error) 
 	})
 	if moved > 0 {
 		s.logInfo("Flushed %d staged upload(s) (%.1f MB) into media drive", moved, float64(totalBytes)/(1024*1024))
+		if s.ytPlaylists != nil {
+			s.ytPlaylists.MarkAllReadyAsSynced()
+		}
+		if s.absStore != nil {
+			s.absStore.MarkAllReadyAsSynced()
+		}
 	}
 	return moved, totalBytes, err
 }

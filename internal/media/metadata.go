@@ -1,0 +1,348 @@
+package media
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+type CleanMeta struct {
+	Title  string
+	Artist string
+}
+
+var (
+	// Bracketed or parenthesized noise commonly appended to YouTube music titles
+	noisyBracketRe = regexp.MustCompile(`(?i)\s*[\(\[\{]\s*(?:official\s+)?(?:music\s+video|lyric(?:al)?\s+video|video\s+song|full\s+video|full\s+song|full\s+audio|official\s+video|official\s+audio|official\s+mv|official\s+visualizer|visualizer|audio\s+only|lyrics?|hd|4k|8k|hq|mv|promo|teaser|trailer|from\s+"[^"]*"|from\s+'[^']*'|out\s+now|video|audio)[^)\]\}]*[\)\]\}]`)
+	// Trailing unbracketed noise
+	noisySuffixRe = regexp.MustCompile(`(?i)\s+(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:al)?\s+video|video\s+song|full\s+video|4k\s+video|4k|hd|mv)\s*$`)
+	// Multi-whitespace normalizer
+	multiSpaceRe = regexp.MustCompile(`\s{2,}`)
+	// Channel-name suffixes that aren't part of the artist's real name
+	channelSuffixRe = regexp.MustCompile(`(?i)\s*(?:-\s*topic|vevo|official|music\s*channel|records|entertainment|indie|studios?)\s*$`)
+)
+
+// CleanTrackMetadata extracts a clean, Tesla-ready Song Title and Artist from messy
+// YouTube titles like:
+//   "@SaiAbhyankkar - Radhimaa (Music Video) | Bhagyashri Borse | Vivek | Think Indie"
+// -> Artist: "Sai Abhyankkar", Title: "Radhimaa"
+//
+// If yt-dlp provided structured YouTube Music `track` / `artist` fields, those take priority.
+func CleanTrackMetadata(rawTitle, rawChannel, ytTrack, ytArtist string) CleanMeta {
+	title := strings.TrimSpace(ytTrack)
+	artist := strings.TrimSpace(ytArtist)
+
+	if title != "" {
+		title = stripNoise(title)
+	}
+	if artist != "" {
+		artist = cleanArtistName(artist)
+	}
+
+	// If structured track/artist weren't both present, parse rawTitle smartly
+	if title == "" || artist == "" {
+		parsedArtist, parsedTitle := parseYouTubeTitle(rawTitle)
+		if title == "" {
+			title = parsedTitle
+		}
+		if artist == "" && parsedArtist != "" {
+			artist = parsedArtist
+		}
+	}
+
+	// Fallback artist to cleaned channel/uploader name
+	if artist == "" {
+		artist = cleanArtistName(rawChannel)
+	}
+	if artist == "" {
+		artist = "Unknown Artist"
+	}
+	if title == "" {
+		title = stripNoise(rawTitle)
+	}
+
+	return CleanMeta{
+		Title:  title,
+		Artist: artist,
+	}
+}
+
+func parseYouTubeTitle(raw string) (artist, title string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", ""
+	}
+
+	// 1. Cut off pipe-separated credits: "... | Actor | Lyricist | Label"
+	if idx := strings.Index(s, "|"); idx > 0 {
+		left := strings.TrimSpace(s[:idx])
+		if left != "" {
+			s = left
+		}
+	}
+	// Also handle double-slash or bullet credit lists (" // ", " • ")
+	for _, sep := range []string{" // ", " • "} {
+		if idx := strings.Index(s, sep); idx > 0 {
+			left := strings.TrimSpace(s[:idx])
+			if left != "" {
+				s = left
+			}
+		}
+	}
+
+	// 2. Strip noisy video tags like (Music Video), [Official Audio], [4K], etc.
+	s = stripNoise(s)
+
+	// 3. Split "Artist - Title" (supports hyphen, en-dash, em-dash surrounded by spaces)
+	for _, sep := range []string{" - ", " – ", " — "} {
+		if idx := strings.Index(s, sep); idx > 0 {
+			left := strings.TrimSpace(s[:idx])
+			right := strings.TrimSpace(s[idx+len(sep):])
+			if left != "" && right != "" {
+				return cleanArtistName(left), stripNoise(right)
+			}
+		}
+	}
+
+	// 4. Handle "Song Title by Artist" if no dash separator existed
+	if idx := strings.LastIndex(strings.ToLower(s), " by "); idx > 0 {
+		left := strings.TrimSpace(s[:idx])
+		right := strings.TrimSpace(s[idx+4:])
+		if left != "" && right != "" && len(right) <= 45 {
+			return cleanArtistName(right), stripNoise(left)
+		}
+	}
+
+	return "", s
+}
+
+func stripNoise(s string) string {
+	s = strings.TrimSpace(s)
+	// Strip repeatedly in case multiple tags appear back-to-back e.g. "(Music Video) [4K]"
+	for i := 0; i < 4; i++ {
+		next := noisyBracketRe.ReplaceAllString(s, "")
+		next = noisySuffixRe.ReplaceAllString(next, "")
+		next = strings.TrimSpace(next)
+		if next == s {
+			break
+		}
+		s = next
+	}
+	// Remove leftover trailing separators like "-" or "|" or "/"
+	s = strings.TrimRight(s, " -–—|/:")
+	s = strings.TrimLeft(s, " -–—|/:")
+	s = multiSpaceRe.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
+}
+
+func cleanArtistName(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// Remove leading YouTube handle "@"
+	hadAt := strings.HasPrefix(s, "@")
+	s = strings.TrimPrefix(s, "@")
+	s = strings.ReplaceAll(s, "_", " ")
+
+	// Strip channel suffixes like " - Topic", "VEVO", "Official"
+	s = channelSuffixRe.ReplaceAllString(s, "")
+	s = strings.TrimSpace(s)
+
+	// Split CamelCase handles like "SaiAbhyankkar" -> "Sai Abhyankkar"
+	if hadAt || (!strings.Contains(s, " ") && hasInnerCamelCase(s)) {
+		s = splitCamelCase(s)
+	}
+
+	s = multiSpaceRe.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
+}
+
+func hasInnerCamelCase(s string) bool {
+	runes := []rune(s)
+	for i := 1; i < len(runes); i++ {
+		if unicode.IsLower(runes[i-1]) && unicode.IsUpper(runes[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitCamelCase(s string) string {
+	runes := []rune(s)
+	var b strings.Builder
+	for i, r := range runes {
+		if i > 0 && unicode.IsUpper(r) && unicode.IsLower(runes[i-1]) {
+			b.WriteRune(' ')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+type AudioTags struct {
+	Title       string
+	Artist      string
+	Album       string
+	AlbumArtist string
+	Genre       string
+	Year        string
+	TrackNum    int
+	TrackTotal  int
+	CoverPath   string // optional local JPEG/PNG cover to embed as Front Cover (APIC / attached_pic)
+}
+
+// PrepareCoverJPEG converts a downloaded thumbnail/cover image into a clean baseline JPEG
+// suitable for Tesla's USB Media Player.
+//   - squareCrop=true (YouTube songs): center-crops 16:9 thumbnails into a crisp 600x600 square.
+//   - squareCrop=false (Audiobooks): preserves full cover aspect ratio (max 600px) so book titles aren't cropped.
+func PrepareCoverJPEG(ctx context.Context, ffmpegBin, srcImg, dstJPEG string, squareCrop bool) error {
+	if ffmpegBin == "" {
+		ffmpegBin = "ffmpeg"
+	}
+	if _, err := exec.LookPath(ffmpegBin); err != nil {
+		// Fallback: copy raw image as-is when ffmpeg is unavailable locally
+		raw, err := os.ReadFile(srcImg)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dstJPEG, raw, 0o644)
+	}
+
+	vf := "scale='min(600,iw)':-2"
+	if squareCrop {
+		vf = "crop=min(iw\\,ih):min(iw\\,ih),scale=600:600"
+	}
+	out, err := exec.CommandContext(ctx, ffmpegBin,
+		"-y", "-v", "error",
+		"-i", srcImg,
+		"-vf", vf,
+		"-frames:v", "1",
+		"-q:v", "3",
+		dstJPEG,
+	).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("prepare cover jpeg failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// BuildAudiobookFolder returns a clean Tesla-friendly folder path:
+//   - Standalone book: Audiobooks/<Author>/<Book Title>
+//   - Series book:     Audiobooks/<Author>/<Series>/<01 - Book Title> (or <Book Title>)
+func BuildAudiobookFolder(author, series, sequence, title, fallbackID string) string {
+	cleanAuthor := sanitizeSegment(author)
+	if cleanAuthor == "" {
+		cleanAuthor = "Unknown Author"
+	}
+	cleanTitle := sanitizeSegment(title)
+	if cleanTitle == "" {
+		cleanTitle = sanitizeSegment(fallbackID)
+	}
+
+	parts := []string{"Audiobooks", cleanAuthor}
+	cleanSeries := sanitizeSegment(series)
+	if cleanSeries != "" {
+		parts = append(parts, cleanSeries)
+		seq := strings.TrimSpace(sequence)
+		if seq != "" {
+			if n, err := strconv.Atoi(seq); err == nil {
+				cleanTitle = fmt.Sprintf("%02d - %s", n, cleanTitle)
+			} else {
+				cleanTitle = sanitizeSegment(seq) + " - " + cleanTitle
+			}
+		}
+	}
+	parts = append(parts, cleanTitle)
+	return filepath.ToSlash(filepath.Join(parts...))
+}
+
+// RetagAudioFile rewrites clean ID3v2.3 / MP4 metadata tags (and optionally embeds a JPEG
+// front cover) using `ffmpeg -c:a copy` (zero audio re-encoding) so Tesla's USB Media Player
+// sorts and displays every song and audiobook with crisp artwork.
+func RetagAudioFile(ctx context.Context, ffmpegBin, filePath, title, artist, album string, trackNum int) error {
+	return RetagAudioWithTags(ctx, ffmpegBin, filePath, AudioTags{
+		Title:       title,
+		Artist:      artist,
+		Album:       album,
+		AlbumArtist: artist,
+		TrackNum:    trackNum,
+	})
+}
+
+func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags AudioTags) error {
+	if ffmpegBin == "" {
+		ffmpegBin = "ffmpeg"
+	}
+	if _, err := exec.LookPath(ffmpegBin); err != nil {
+		return nil // skip silently if ffmpeg isn't available locally (e.g. Windows mock mode)
+	}
+
+	ext := strings.ToLower(filepath.Ext(filePath))
+	dir := filepath.Dir(filePath)
+	tmpFile := filepath.Join(dir, fmt.Sprintf(".retag-%d%s", os.Getpid(), ext))
+	defer os.Remove(tmpFile)
+
+	hasCover := false
+	if tags.CoverPath != "" {
+		if info, err := os.Stat(tags.CoverPath); err == nil && info.Size() > 0 {
+			hasCover = true
+		}
+	}
+
+	// Only embed attached_pic into formats Tesla supports artwork on (.mp3, .m4a, .m4b, .flac)
+	canEmbedCover := hasCover && (ext == ".mp3" || ext == ".m4a" || ext == ".m4b" || ext == ".flac")
+
+	args := []string{"-y", "-v", "error", "-i", filePath}
+	if canEmbedCover {
+		args = append(args, "-i", tags.CoverPath, "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic")
+		if ext == ".mp3" {
+			args = append(args, "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)")
+		}
+	} else {
+		args = append(args, "-map", "0", "-c", "copy")
+	}
+
+	if tags.Title != "" {
+		args = append(args, "-metadata", "title="+tags.Title)
+	}
+	if tags.Artist != "" {
+		args = append(args, "-metadata", "artist="+tags.Artist)
+	}
+	if tags.Album != "" {
+		args = append(args, "-metadata", "album="+tags.Album)
+	}
+	if tags.AlbumArtist != "" {
+		args = append(args, "-metadata", "album_artist="+tags.AlbumArtist)
+	}
+	if tags.Genre != "" {
+		args = append(args, "-metadata", "genre="+tags.Genre)
+	}
+	if tags.Year != "" {
+		args = append(args, "-metadata", "date="+tags.Year)
+	}
+	if tags.TrackNum > 0 {
+		trackVal := strconv.Itoa(tags.TrackNum)
+		if tags.TrackTotal > 0 {
+			trackVal = fmt.Sprintf("%d/%d", tags.TrackNum, tags.TrackTotal)
+		}
+		args = append(args, "-metadata", "track="+trackVal)
+	}
+	// ID3v2.3 is universally supported by Tesla MCU & automotive head units
+	if ext == ".mp3" {
+		args = append(args, "-id3v2_version", "3")
+	}
+	args = append(args, tmpFile)
+
+	out, err := exec.CommandContext(ctx, ffmpegBin, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("ffmpeg retag failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return os.Rename(tmpFile, filePath)
+}

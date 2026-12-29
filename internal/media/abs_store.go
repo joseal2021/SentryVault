@@ -1,0 +1,336 @@
+package media
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"sentryvault/internal/config"
+)
+
+type ABSBookStatus string
+
+const (
+	ABSQueued      ABSBookStatus = "queued"
+	ABSDownloading ABSBookStatus = "downloading"
+	ABSReady       ABSBookStatus = "ready"  // downloaded into staging, waiting for USB flush
+	ABSSynced      ABSBookStatus = "synced" // flushed onto car's music.img
+	ABSError       ABSBookStatus = "error"
+)
+
+type ABSConnection struct {
+	ServerURL       string `json:"server_url"`
+	APIKey          string `json:"api_key"`
+	LibraryID       string `json:"library_id,omitempty"`
+	CollectionID    string `json:"collection_id,omitempty"`
+	AutoGrabInProg  bool   `json:"auto_grab_in_progress"`
+	AutoGrabCollect bool   `json:"auto_grab_collection"`
+}
+
+func (c ABSConnection) Sanitized() ABSConnection {
+	cp := c
+	if cp.APIKey != "" {
+		cp.APIKey = config.RedactedSecret
+	}
+	return cp
+}
+
+type ABSLibraryInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
+}
+
+type ABSCollectionInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	BookCount int    `json:"book_count"`
+}
+
+type ABSBookSummary struct {
+	ItemID      string  `json:"item_id"`
+	Title       string  `json:"title"`
+	Author      string  `json:"author"`
+	DurationSec float64 `json:"duration_sec"`
+	NumFiles    int     `json:"num_files"`
+	ProgressPct float64 `json:"progress_pct"`
+	InProgress  bool    `json:"in_progress"`
+	IsFinished  bool    `json:"is_finished"`
+	HasCover    bool    `json:"has_cover"`
+}
+
+type ABSQueuedBook struct {
+	ItemID       string        `json:"item_id"`
+	Title        string        `json:"title"`
+	Author       string        `json:"author"`
+	Series       string        `json:"series,omitempty"`
+	DurationSec  float64       `json:"duration_sec"`
+	NumFiles     int           `json:"num_files"`
+	FilesDone    int           `json:"files_done"`
+	ProgressPct  float64       `json:"progress_pct"`
+	HasCover     bool          `json:"has_cover"`
+	Status       ABSBookStatus `json:"status"`
+	FolderRel    string        `json:"folder_rel,omitempty"`
+	Error        string        `json:"error,omitempty"`
+	AddedAt      time.Time     `json:"added_at"`
+	DownloadedAt *time.Time    `json:"downloaded_at,omitempty"`
+}
+
+type absStoreData struct {
+	Connection  ABSConnection   `json:"connection"`
+	Books       []ABSQueuedBook `json:"books"`
+	LastCheckAt *time.Time      `json:"last_check_at,omitempty"`
+}
+
+// ABSStore persists Audiobookshelf connection settings and queued/downloaded audiobooks atomically.
+type ABSStore struct {
+	mu   sync.RWMutex
+	path string
+	data absStoreData
+}
+
+func NewABSStore(path string) (*ABSStore, error) {
+	s := &ABSStore{
+		path: path,
+		data: absStoreData{Books: []ABSQueuedBook{}},
+	}
+	if _, err := os.Stat(path); err == nil {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read abs store: %w", err)
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &s.data); err != nil {
+				return nil, fmt.Errorf("parse abs store: %w", err)
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	// Recover books interrupted mid-download by power loss
+	changed := false
+	for i := range s.data.Books {
+		if s.data.Books[i].Status == ABSDownloading {
+			s.data.Books[i].Status = ABSQueued
+			s.data.Books[i].ProgressPct = 0
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
+	return s, nil
+}
+
+func (s *ABSStore) GetConnection() ABSConnection {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.data.Connection
+}
+
+func (s *ABSStore) SaveConnection(next ABSConnection) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if next.APIKey == config.RedactedSecret {
+		next.APIKey = s.data.Connection.APIKey
+	}
+	next.ServerURL = strings.TrimRight(strings.TrimSpace(next.ServerURL), "/")
+	s.data.Connection = next
+	return s.saveLocked()
+}
+
+func (s *ABSStore) ListBooks() []ABSQueuedBook {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]ABSQueuedBook, len(s.data.Books))
+	copy(out, s.data.Books)
+	return out
+}
+
+func (s *ABSStore) LastCheckAt() *time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.data.LastCheckAt == nil {
+		return nil
+	}
+	t := *s.data.LastCheckAt
+	return &t
+}
+
+func (s *ABSStore) MarkChecked() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	s.data.LastCheckAt = &now
+	_ = s.saveLocked()
+}
+
+// QueueBooks adds audiobooks to the car queue (deduplicating by ItemID).
+func (s *ABSStore) QueueBooks(items []ABSBookSummary) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	seen := make(map[string]bool, len(s.data.Books))
+	for _, b := range s.data.Books {
+		seen[b.ItemID] = true
+	}
+
+	added := 0
+	now := time.Now().UTC()
+	for _, it := range items {
+		id := strings.TrimSpace(it.ItemID)
+		if id == "" || seen[id] {
+			continue
+		}
+		s.data.Books = append(s.data.Books, ABSQueuedBook{
+			ItemID:      id,
+			Title:       strings.TrimSpace(it.Title),
+			Author:      strings.TrimSpace(it.Author),
+			DurationSec: it.DurationSec,
+			NumFiles:    it.NumFiles,
+			HasCover:    it.HasCover,
+			Status:      ABSQueued,
+			AddedAt:     now,
+		})
+		seen[id] = true
+		added++
+	}
+	if added > 0 {
+		if err := s.saveLocked(); err != nil {
+			return 0, err
+		}
+	}
+	return added, nil
+}
+
+func (s *ABSStore) RemoveBook(itemID string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, b := range s.data.Books {
+		if b.ItemID == itemID {
+			rel := b.FolderRel
+			s.data.Books = append(s.data.Books[:i], s.data.Books[i+1:]...)
+			return rel, s.saveLocked()
+		}
+	}
+	return "", errors.New("book not found in queue")
+}
+
+func (s *ABSStore) RetryBook(itemID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			s.data.Books[i].Status = ABSQueued
+			s.data.Books[i].Error = ""
+			s.data.Books[i].ProgressPct = 0
+			return s.saveLocked()
+		}
+	}
+	return errors.New("book not found")
+}
+
+func (s *ABSStore) NextQueued() (ABSQueuedBook, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, b := range s.data.Books {
+		if b.Status == ABSQueued {
+			return b, true
+		}
+	}
+	return ABSQueuedBook{}, false
+}
+
+func (s *ABSStore) UpdateProgress(itemID string, filesDone, numFiles int, pct float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			s.data.Books[i].Status = ABSDownloading
+			s.data.Books[i].FilesDone = filesDone
+			if numFiles > 0 {
+				s.data.Books[i].NumFiles = numFiles
+			}
+			s.data.Books[i].ProgressPct = pct
+			return
+		}
+	}
+}
+
+func (s *ABSStore) SetBookMeta(itemID, series string, hasCover bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			if series != "" {
+				s.data.Books[i].Series = series
+			}
+			if hasCover {
+				s.data.Books[i].HasCover = true
+			}
+			_ = s.saveLocked()
+			return
+		}
+	}
+}
+
+func (s *ABSStore) SetBookState(itemID string, status ABSBookStatus, folderRel, errMsg string, numFiles int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			b := &s.data.Books[i]
+			b.Status = status
+			b.Error = errMsg
+			if folderRel != "" {
+				b.FolderRel = folderRel
+			}
+			if numFiles > 0 {
+				b.NumFiles = numFiles
+			}
+			if status == ABSReady {
+				b.ProgressPct = 100
+				b.FilesDone = b.NumFiles
+				now := time.Now().UTC()
+				b.DownloadedAt = &now
+			}
+			return s.saveLocked()
+		}
+	}
+	return nil
+}
+
+func (s *ABSStore) MarkAllReadyAsSynced() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := false
+	for i := range s.data.Books {
+		if s.data.Books[i].Status == ABSReady {
+			s.data.Books[i].Status = ABSSynced
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
+}
+
+func (s *ABSStore) saveLocked() error {
+	raw, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return err
+	}
+	return config.AtomicWriteFile(s.path, raw, 0o600)
+}

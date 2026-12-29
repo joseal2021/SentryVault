@@ -88,6 +88,9 @@ func (s *Syncer) syncRcloneMirror(ctx context.Context, cfg config.Config, src co
 		"--include", "*.opus",
 		"--include", "*.aac",
 		"--include", "*.fseq",
+		"--include", "*.jpg",
+		"--include", "*.jpeg",
+		"--include", "*.png",
 	}
 	if strings.TrimSpace(cfg.Sync.BandwidthLimit) != "" {
 		args = append(args, "--bwlimit", strings.TrimSpace(cfg.Sync.BandwidthLimit))

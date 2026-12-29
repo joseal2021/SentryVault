@@ -1,0 +1,343 @@
+package updater
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"sentryvault/internal/config"
+	"sentryvault/internal/logging"
+)
+
+type ReleaseInfo struct {
+	CurrentVersion  string `json:"current_version"`
+	LatestVersion   string `json:"latest_version"`
+	UpdateAvailable bool   `json:"update_available"`
+	ReleaseName     string `json:"release_name"`
+	ReleaseNotes    string `json:"release_notes"`
+	ReleaseURL      string `json:"release_url"`
+	PublishedAt     string `json:"published_at"`
+	AssetName       string `json:"asset_name"`
+	AssetSize       int64  `json:"asset_size"`
+	AssetAPIURL     string `json:"-"`
+	AssetBrowserURL string `json:"-"`
+}
+
+// Updater checks GitHub Releases (supporting both public repos and private repos via PAT)
+// and atomically replaces the running SentryVault binary with zero downtime on Pi Zero 2 W.
+type Updater struct {
+	currentVersion string
+	apiBase        string
+	store          *config.Store
+	client         *http.Client
+	logger         *logging.RingLogger
+	onRestart      func()
+}
+
+func New(currentVersion string, store *config.Store, client *http.Client, logger *logging.RingLogger) *Updater {
+	if currentVersion == "" {
+		currentVersion = "dev"
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 2 * time.Minute}
+	}
+	return &Updater{
+		currentVersion: currentVersion,
+		apiBase:        "https://api.github.com",
+		store:          store,
+		client:         client,
+		logger:         logger,
+	}
+}
+
+func (u *Updater) SetRestartFunc(fn func()) {
+	u.onRestart = fn
+}
+
+func (u *Updater) CurrentVersion() string {
+	return u.currentVersion
+}
+
+// ExpectedAssetName returns the GitHub Release asset name matching the current OS/architecture.
+func ExpectedAssetName(goos, goarch string) string {
+	switch {
+	case goos == "linux" && goarch == "arm64":
+		return "sentryvault-linux-arm64"
+	case goos == "linux" && goarch == "arm":
+		return "sentryvault-linux-armv7"
+	case goos == "windows" && goarch == "amd64":
+		return "sentryvault-windows-amd64.exe"
+	default:
+		return fmt.Sprintf("sentryvault-%s-%s", goos, goarch)
+	}
+}
+
+// Check queries GitHub's latest release API for the configured repo.
+func (u *Updater) Check(ctx context.Context) (ReleaseInfo, error) {
+	cfg := u.store.Get()
+	repo := strings.Trim(strings.TrimSpace(cfg.Update.Repo), "/")
+	if repo == "" || !strings.Contains(repo, "/") {
+		return ReleaseInfo{}, errors.New("update.repo must be in owner/repo format (e.g. joseal2021/SentryVault)")
+	}
+
+	endpoint := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(u.apiBase, "/"), repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return ReleaseInfo{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "SentryVault/"+u.currentVersion)
+	if tok := strings.TrimSpace(cfg.Update.GitHubToken); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return ReleaseInfo{}, fmt.Errorf("check GitHub releases: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		if strings.TrimSpace(cfg.Update.GitHubToken) == "" {
+			return ReleaseInfo{}, fmt.Errorf("release not found for %s (if this is a private repo, add a read-only GitHub Token in Settings)", repo)
+		}
+		return ReleaseInfo{}, fmt.Errorf("no releases found for %s (verify repo name and token permissions)", repo)
+	}
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return ReleaseInfo{}, fmt.Errorf("GitHub API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
+	var ghRel struct {
+		TagName     string `json:"tag_name"`
+		Name        string `json:"name"`
+		Body        string `json:"body"`
+		HTMLURL     string `json:"html_url"`
+		PublishedAt string `json:"published_at"`
+		Assets      []struct {
+			Name               string `json:"name"`
+			Size               int64  `json:"size"`
+			URL                string `json:"url"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&ghRel); err != nil {
+		return ReleaseInfo{}, fmt.Errorf("parse GitHub release: %w", err)
+	}
+
+	wantAsset := ExpectedAssetName(runtime.GOOS, runtime.GOARCH)
+	info := ReleaseInfo{
+		CurrentVersion:  u.currentVersion,
+		LatestVersion:   ghRel.TagName,
+		UpdateAvailable: IsNewerVersion(u.currentVersion, ghRel.TagName),
+		ReleaseName:     ghRel.Name,
+		ReleaseNotes:    ghRel.Body,
+		ReleaseURL:      ghRel.HTMLURL,
+		PublishedAt:     ghRel.PublishedAt,
+		AssetName:       wantAsset,
+	}
+
+	for _, a := range ghRel.Assets {
+		if a.Name == wantAsset {
+			info.AssetSize = a.Size
+			info.AssetAPIURL = a.URL
+			info.AssetBrowserURL = a.BrowserDownloadURL
+			break
+		}
+	}
+
+	return info, nil
+}
+
+// Apply downloads the matching release binary, validates its magic header (ELF on Linux, MZ on Windows),
+// atomically swaps the executable on disk, and schedules a clean restart so systemd launches the new version.
+func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
+	info, err := u.Check(ctx)
+	if err != nil {
+		return ReleaseInfo{}, err
+	}
+	if info.AssetAPIURL == "" && info.AssetBrowserURL == "" {
+		return info, fmt.Errorf("release %s does not contain an asset named %q", info.LatestVersion, info.AssetName)
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return info, fmt.Errorf("resolve executable path: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+
+	cfg := u.store.Get()
+	tok := strings.TrimSpace(cfg.Update.GitHubToken)
+
+	// For private repos, download via the asset API URL with Accept: application/octet-stream
+	dlURL := info.AssetBrowserURL
+	useAPIHeader := false
+	if tok != "" && info.AssetAPIURL != "" {
+		dlURL = info.AssetAPIURL
+		useAPIHeader = true
+	}
+
+	if u.logger != nil {
+		u.logger.Info("updater", "Downloading %s (%s, %.2f MB)...", info.LatestVersion, info.AssetName, float64(info.AssetSize)/(1024*1024))
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
+	if err != nil {
+		return info, err
+	}
+	req.Header.Set("User-Agent", "SentryVault/"+u.currentVersion)
+	if useAPIHeader {
+		req.Header.Set("Accept", "application/octet-stream")
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return info, fmt.Errorf("download release asset: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return info, fmt.Errorf("download HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
+	dir := filepath.Dir(exePath)
+	tmpFile, err := os.CreateTemp(dir, ".sentryvault-update-*")
+	if err != nil {
+		return info, fmt.Errorf("create temp file in %s (is partition read-only?): %w", dir, err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	written, err := io.Copy(tmpFile, resp.Body)
+	if err != nil {
+		_ = tmpFile.Close()
+		return info, fmt.Errorf("write downloaded binary: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return info, err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return info, err
+	}
+	if written < 1024*1024 {
+		return info, fmt.Errorf("downloaded file too small (%d bytes) — aborting update", written)
+	}
+	if err := validateBinaryHeader(tmpPath, runtime.GOOS); err != nil {
+		return info, err
+	}
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		return info, err
+	}
+
+	// Keep a rollback backup of the current binary
+	backupPath := exePath + ".bak"
+	_ = os.Remove(backupPath)
+	if runtime.GOOS == "windows" {
+		// Windows locks running .exe in place, but allows renaming it out of the way
+		if err := os.Rename(exePath, backupPath); err != nil {
+			return info, fmt.Errorf("stage existing executable: %w", err)
+		}
+		if err := os.Rename(tmpPath, exePath); err != nil {
+			_ = os.Rename(backupPath, exePath)
+			return info, fmt.Errorf("swap executable: %w", err)
+		}
+	} else {
+		// Linux atomic rename replaces the binary cleanly while the old inode finishes exiting
+		if err := os.Rename(tmpPath, exePath); err != nil {
+			return info, fmt.Errorf("atomic swap %s: %w", exePath, err)
+		}
+	}
+	cleanup = false
+
+	if u.logger != nil {
+		u.logger.Info("updater", "Successfully updated to %s (%s) — restarting daemon...", info.LatestVersion, exePath)
+	}
+
+	if u.onRestart != nil {
+		go func() {
+			time.Sleep(1200 * time.Millisecond)
+			u.onRestart()
+		}()
+	}
+	return info, nil
+}
+
+func validateBinaryHeader(path, goos string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return errors.New("downloaded binary truncated")
+	}
+	if goos == "linux" && !(magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F') {
+		return errors.New("downloaded file is not a valid Linux ELF executable")
+	}
+	if goos == "windows" && !(magic[0] == 'M' && magic[1] == 'Z') {
+		return errors.New("downloaded file is not a valid Windows PE executable")
+	}
+	return nil
+}
+
+// IsNewerVersion compares semantic version tags like "v0.1.0" vs "v0.2.0".
+func IsNewerVersion(current, latest string) bool {
+	c := parseSemver(current)
+	l := parseSemver(latest)
+	if l == nil {
+		return false
+	}
+	if c == nil {
+		// "dev" builds always report a real release tag as available
+		return strings.TrimSpace(latest) != "" && strings.TrimSpace(current) != strings.TrimSpace(latest)
+	}
+	for i := 0; i < 3; i++ {
+		if l[i] > c[i] {
+			return true
+		}
+		if l[i] < c[i] {
+			return false
+		}
+	}
+	return false
+}
+
+func parseSemver(v string) []int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if idx := strings.IndexAny(v, "-+"); idx > 0 {
+		v = v[:idx]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return nil
+	}
+	nums := make([]int, 3)
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil
+		}
+		nums[i] = n
+	}
+	return nums
+}

@@ -1,5 +1,6 @@
 param(
-    [switch]$All
+    [switch]$All,
+    [string]$Version = "dev"
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,7 +15,7 @@ function Build-Target {
         [string]$GOARM,
         [string]$OutputName
     )
-    Write-Host "Building $OutputName ($GOOS/$GOARCH)..." -ForegroundColor Cyan
+    Write-Host "Building $OutputName ($GOOS/$GOARCH, version=$Version)..." -ForegroundColor Cyan
     $env:CGO_ENABLED = "0"
     $env:GOOS = $GOOS
     $env:GOARCH = $GOARCH
@@ -27,7 +28,7 @@ function Build-Target {
     $outPath = Join-Path $DistDir $OutputName
     Push-Location $RepoRoot
     try {
-        & go build -trimpath -ldflags="-s -w" -o $outPath ./cmd/sentryvault
+        & go build -trimpath -ldflags="-s -w -X main.Version=$Version" -o $outPath ./cmd/sentryvault
         if ($LASTEXITCODE -ne 0) {
             throw "go build failed for $OutputName"
         }

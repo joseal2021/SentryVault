@@ -40,7 +40,7 @@ fi
 
 echo "==> [1/6] Installing required packages (rclone, ffmpeg, yt-dlp, xfsprogs, dnsmasq-base, exfatprogs, dosfstools, avahi-daemon, wireless-tools)..."
 apt-get update -qq
-apt-get install -y -qq rclone ffmpeg xfsprogs dnsmasq-base exfatprogs dosfstools fdisk avahi-daemon wireless-tools network-manager
+apt-get install -y -qq curl ca-certificates rclone ffmpeg xfsprogs dnsmasq-base exfatprogs dosfstools fdisk avahi-daemon wireless-tools network-manager
 apt-get install -y -qq yt-dlp || echo "    NOTE: yt-dlp apt package unavailable; install latest via 'curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp'"
 
 echo "==> [1b/6] Configuring NetworkManager captive portal DNS redirect + cellular passthrough..."
@@ -133,7 +133,7 @@ create_partitioned_image() {
 }
 
 echo "==> [4/6] Preparing ${DATA_DIR} directories and Dual-LUN backing images..."
-mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/state" "${DATA_DIR}/backing" "${DATA_DIR}/media_staging" "${MOUNT_POINT}" "${MEDIA_MOUNT_POINT}"
+mkdir -p "${DATA_DIR}/bin" "${DATA_DIR}/config" "${DATA_DIR}/state" "${DATA_DIR}/backing" "${DATA_DIR}/media_staging" "${MOUNT_POINT}" "${MEDIA_MOUNT_POINT}"
 
 AVAIL_GB=$(df -BG --output=avail "${DATA_DIR}" | tail -n 1 | tr -dc '0-9')
 IMG_PATH="${DATA_DIR}/backing/teslacam.img"
@@ -200,26 +200,37 @@ else
   echo "    Media image skipped (already exists or --media-size-gb 0)."
 fi
 
-echo "==> [5/6] Installing SentryVault binary & systemd service..."
+echo "==> [5/6] Installing SentryVault binary (persistent in ${DATA_DIR}/bin) & systemd service..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${BINARY_PATH}" ]]; then
   if [[ -f "${SCRIPT_DIR}/sentryvault-linux-arm64" ]]; then
     BINARY_PATH="${SCRIPT_DIR}/sentryvault-linux-arm64"
   elif [[ -f "./sentryvault-linux-arm64" ]]; then
     BINARY_PATH="./sentryvault-linux-arm64"
+  elif [[ -f "${SCRIPT_DIR}/sentryvault-linux-armv7" ]]; then
+    BINARY_PATH="${SCRIPT_DIR}/sentryvault-linux-armv7"
+  elif [[ -f "./sentryvault-linux-armv7" ]]; then
+    BINARY_PATH="./sentryvault-linux-armv7"
   fi
 fi
 
+# Install to ${DATA_DIR}/bin/sentryvault and symlink /usr/local/bin/sentryvault so
+# 1-click OTA self-updates persist across reboots even under Read-Only RootFS (OverlayFS).
 if [[ -n "${BINARY_PATH}" && -f "${BINARY_PATH}" ]]; then
-  install -m 0755 "${BINARY_PATH}" /usr/local/bin/sentryvault
+  install -m 0755 "${BINARY_PATH}" "${DATA_DIR}/bin/sentryvault"
+  ln -sfn "${DATA_DIR}/bin/sentryvault" /usr/local/bin/sentryvault
 else
-  echo "    NOTE: No sentryvault binary found yet. Copy it to /usr/local/bin/sentryvault and run 'sudo chmod +x /usr/local/bin/sentryvault'."
+  echo "    NOTE: No sentryvault binary found yet. Copy it to ${DATA_DIR}/bin/sentryvault, run 'sudo chmod +x ${DATA_DIR}/bin/sentryvault', and symlink /usr/local/bin/sentryvault."
 fi
 
-if [[ -f "${SCRIPT_DIR}/sentryvault.service" ]]; then
+if [[ -f "${SCRIPT_DIR}/ro-rootfs.sh" ]]; then
+  install -m 0755 "${SCRIPT_DIR}/ro-rootfs.sh" "${DATA_DIR}/bin/ro-rootfs.sh"
+fi
+
+if [[ -f "${SCRIPT_DIR}/sentryvault.service" && "${DATA_DIR}" == "/data" ]]; then
   install -m 0644 "${SCRIPT_DIR}/sentryvault.service" /etc/systemd/system/sentryvault.service
 else
-  cat <<'EOF' > /etc/systemd/system/sentryvault.service
+  cat <<EOF > /etc/systemd/system/sentryvault.service
 [Unit]
 Description=SentryVault TeslaCam USB Gadget & Cloud Backup Daemon
 After=local-fs.target network-online.target avahi-daemon.service
@@ -228,7 +239,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/sentryvault -data /data -listen :80
+ExecStart=${DATA_DIR}/bin/sentryvault -data ${DATA_DIR} -listen :80
 Restart=always
 RestartSec=5
 KillSignal=SIGTERM
@@ -250,7 +261,7 @@ echo "Next steps:"
 echo "  1. Reboot the Pi so dwc2 USB OTG activates:   sudo reboot"
 echo "  2. Open the dashboard on your home Wi-Fi:     http://${TARGET_HOST}.local"
 echo "  3. Add your NAS / Google Drive / S3 destination & test connection."
-echo "  4. (Recommended) Move /data to a dedicated partition and run 'sudo bash ro-rootfs.sh enable'"
-echo "     to protect the Pi OS from sudden Tesla power-offs."
+echo "  4. (Recommended) Move /data to a dedicated partition and run 'sudo bash ${DATA_DIR}/bin/ro-rootfs.sh enable'"
+echo "     to protect the Pi OS from sudden Tesla power-offs (OTA updates still persist in ${DATA_DIR}/bin)."
 echo "  5. Plug a short, quality micro-USB DATA cable into the Pi Zero 2 W's USB (data) port"
 echo "     (NOT PWR IN) and connect it to your Tesla glovebox/console USB port."

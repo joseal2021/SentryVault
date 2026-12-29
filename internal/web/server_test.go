@@ -14,6 +14,7 @@ import (
 	"sentryvault/internal/config"
 	"sentryvault/internal/gadget"
 	"sentryvault/internal/logging"
+	"sentryvault/internal/media"
 	"sentryvault/internal/notify"
 	"sentryvault/internal/state"
 	"sentryvault/internal/storage"
@@ -139,5 +140,42 @@ func TestWebServerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(diagBody), "sync_runs") {
 		t.Fatalf("unexpected diagnostics response: status=%d", resp.StatusCode)
+	}
+
+	// 5. YouTube Music Search & Playlist API
+	plStore, err := media.NewYTPlaylistStore(filepath.Join(dir, "yt_playlists.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgMock := store.Get()
+	cfgMock.Media.YtDlpBinary = "nonexistent-ytdlp-test"
+	_ = store.Update(cfgMock)
+	srv.SetYTGrabber(media.NewYTAutoGrabber(store, plStore, logger))
+
+	resp, err = http.Post(ts.URL+"/api/media/yt/search", "application/json", strings.NewReader(`{"query":"Daft Punk"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	searchBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(searchBody), "Daft Punk") {
+		t.Fatalf("unexpected yt search response: status=%d body=%s", resp.StatusCode, string(searchBody))
+	}
+
+	// 6. Audiobookshelf Auto-Grab Demo API
+	absStore, err := media.NewABSStore(filepath.Join(dir, "abs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.SetABSGrabber(media.NewABSAutoGrabber(store, absStore, nil, logger))
+
+	resp, err = http.Post(ts.URL+"/api/media/abs/connect", "application/json", strings.NewReader(`{"server_url":"demo","api_key":"demo"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	absBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(absBody), "Demo Audiobooks") {
+		t.Fatalf("unexpected abs connect response: status=%d body=%s", resp.StatusCode, string(absBody))
 	}
 }

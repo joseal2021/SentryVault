@@ -16,9 +16,17 @@ import (
 type absLibraryItem struct {
 	ID    string `json:"id"`
 	Media struct {
-		Metadata struct {
-			Title      string `json:"title"`
-			AuthorName string `json:"authorName"`
+		CoverPath string `json:"coverPath"`
+		Metadata  struct {
+			Title         string `json:"title"`
+			AuthorName    string `json:"authorName"`
+			NarratorName  string `json:"narratorName"`
+			SeriesName    string `json:"seriesName"`
+			PublishedYear string `json:"publishedYear"`
+			Series        []struct {
+				Name     string `json:"name"`
+				Sequence string `json:"sequence"`
+			} `json:"series"`
 		} `json:"metadata"`
 		AudioFiles []struct {
 			Ino      string `json:"ino"`
