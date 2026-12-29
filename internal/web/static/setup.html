@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SentryVault — Wi-Fi Setup</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%238E8E93' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='15.5' fill='%23FF3B30'/%3E%3C/svg%3E" />
   <script>
     (function () {
       var saved = localStorage.getItem("sv-theme");
@@ -75,7 +76,9 @@
       justify-content: space-between;
       border-bottom: 1px solid rgba(112, 112, 125, 0.2);
     }
-    .brand { font-size: 1.08rem; font-weight: 480; letter-spacing: 0.015em; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 1.08rem; font-weight: 480; letter-spacing: 0.015em; }
+    .tesla-lockup { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .tesla-lockup .sep { width: 1px; height: 18px; background: rgba(195, 195, 204, 0.3); }
     .theme-btn {
       height: 34px; padding: 0 14px; border-radius: 40px;
       background: rgba(175, 178, 206, 0.16); border: 1px solid rgba(175, 178, 206, 0.24);
@@ -148,13 +151,22 @@
 </head>
 <body>
   <header>
-    <div class="brand">SentryVault</div>
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#9A9CA8" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+      <span>SentryVault</span>
+    </div>
     <button id="themeBtn" class="theme-btn" onclick="toggleTheme()">Light</button>
   </header>
 
   <main>
     <div class="wrap">
       <div id="setupCard" class="card">
+        <div class="tesla-lockup" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="14" fill="#E31937"/><path d="M13 21.5C21.8 18.4 42.2 18.4 51 21.5L49.2 24.3C41.4 21.6 22.6 21.6 14.8 24.3Z" fill="#FFF"/><path d="M17.2 26.2C22.4 24.6 27.6 24.1 30.2 24.1L32 27.1L33.8 24.1C36.4 24.1 41.6 24.6 46.8 26.2C45.3 28.4 43.3 29.7 40.3 29.8C38.6 28.2 36.2 27.5 34.4 27.5L32 49.5L29.6 27.5C27.8 27.5 25.4 28.2 23.7 29.8C20.7 29.7 18.7 28.4 17.2 26.2Z" fill="#FFF"/></svg>
+          <span class="sep"></span>
+          <svg width="22" height="22" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+          <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+        </div>
         <div class="eyebrow">First-Time Provisioning</div>
         <h1>SentryVault Wi-Fi Setup</h1>
         <div class="sub">Connect your Raspberry Pi Zero 2 W to your home Wi-Fi so it can back up TeslaCam footage and sync music automatically.</div>

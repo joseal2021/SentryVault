@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SentryVault — TeslaCam &amp; Media</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%238E8E93' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='15.5' fill='%23FF3B30'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -164,18 +165,22 @@
       letter-spacing: 0.015em;
     }
     .brand-icon {
-      width: 30px; height: 30px;
+      width: 32px; height: 32px;
       border-radius: var(--r-full);
-      background: rgba(82, 102, 235, 0.24);
+      background: rgba(255, 255, 255, 0.05);
       display: grid; place-items: center; flex-shrink: 0;
     }
-    .brand-dot {
-      width: 9px; height: 9px; border-radius: var(--r-full);
-      background: var(--periwinkle);
-    }
-    .brand-dot.syncing { background: var(--primary); animation: pulse 1.2s infinite; }
-    .brand-dot.error { background: #e88ca0; }
-    .brand-dot.paused { background: var(--slate); }
+    .brand-sentry { width: 26px; height: 26px; display: block; }
+    .brand-sentry .sentry-ring { stroke: #9a9ca8; }
+    .brand-dot { fill: #ff3b30; transition: fill 0.2s; }
+    .brand-dot.syncing { fill: var(--primary); transform-origin: 32px 32px; animation: pulse 1.2s infinite; }
+    .brand-dot.error { fill: #e88ca0; }
+    .brand-dot.paused { fill: var(--slate); }
+    .tesla-lockup { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+    .tesla-lockup svg { display: block; }
+    .tesla-lockup .sep { width: 1px; height: 14px; background: var(--divider); }
+    .eyebrow-row { display: flex; align-items: center; gap: 9px; margin-bottom: 5px; }
+    .eyebrow-row .eyebrow { margin-bottom: 0; }
     @keyframes pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.7); opacity: 0.45; } }
 
     .nav-group { display: flex; flex-direction: column; gap: 4px; flex: 1; }
@@ -591,7 +596,12 @@
     <!-- ─── Fixed Mercury Night Sidebar ─── -->
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-icon"><span id="statusDot" class="brand-dot"></span></span>
+        <span class="brand-icon" title="Sentry Mode Status">
+          <svg class="brand-sentry" viewBox="0 0 64 64" fill="none">
+            <circle class="sentry-ring" cx="32" cy="32" r="24" stroke-width="6"/>
+            <circle id="statusDot" class="brand-dot" cx="32" cy="32" r="15.5"/>
+          </svg>
+        </span>
         <span id="deviceTitle">SentryVault</span>
       </div>
 
@@ -601,7 +611,7 @@
           Dashboard
         </button>
         <button class="nav-btn" data-sec="dashcam">
-          <svg viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>
+          <svg viewBox="0 0 64 64"><rect x="7" y="14" width="50" height="36" rx="3" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="currentColor" stroke="none"/></svg>
           Dashcam
         </button>
         <button class="nav-btn" data-sec="media">
@@ -638,7 +648,15 @@
         <section id="sec-dashboard" class="section active">
           <div class="page-header">
             <div>
-              <div class="eyebrow">Pi Zero 2 W · Dual-LUN Appliance</div>
+              <div class="eyebrow-row">
+                <span class="tesla-lockup" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="14" fill="#E31937"/><path d="M13 21.5C21.8 18.4 42.2 18.4 51 21.5L49.2 24.3C41.4 21.6 22.6 21.6 14.8 24.3Z" fill="#FFF"/><path d="M17.2 26.2C22.4 24.6 27.6 24.1 30.2 24.1L32 27.1L33.8 24.1C36.4 24.1 41.6 24.6 46.8 26.2C45.3 28.4 43.3 29.7 40.3 29.8C38.6 28.2 36.2 27.5 34.4 27.5L32 49.5L29.6 27.5C27.8 27.5 25.4 28.2 23.7 29.8C20.7 29.7 18.7 28.4 17.2 26.2Z" fill="#FFF"/></svg>
+                  <span class="sep"></span>
+                  <svg width="17" height="17" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+                </span>
+                <div class="eyebrow">Pi Zero 2 W · Dual-LUN Appliance</div>
+              </div>
               <h1 class="page-title">Dashboard</h1>
             </div>
             <div class="row">
@@ -674,7 +692,10 @@
               <div id="wifiSub" class="sub">Checking network...</div>
             </div>
             <div class="stat-card">
-              <div class="eyebrow">TeslaCam (LUN 0)</div>
+              <div class="between">
+                <div class="eyebrow" style="margin:0">TeslaCam (LUN 0)</div>
+                <svg width="17" height="17" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+              </div>
               <div id="imgPct" class="stat-val">—</div>
               <div id="imgBar" class="bar"><div style="width:0%"></div></div>
               <div id="imgSub" class="sub">Measured on mount</div>
@@ -710,7 +731,13 @@
         <section id="sec-dashcam" class="section">
           <div class="page-header">
             <div>
-              <div class="eyebrow">Sentry &amp; Saved Footage</div>
+              <div class="eyebrow-row">
+                <span class="tesla-lockup" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+                  <svg width="17" height="17" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+                </span>
+                <div class="eyebrow">Sentry &amp; Saved Footage</div>
+              </div>
               <h1 class="page-title">Dashcam</h1>
             </div>
             <button class="btn secondary" onclick="refreshViewerSnapshot()">Refresh Live Snapshot</button>
@@ -1434,7 +1461,7 @@
         document.getElementById("absDemoBtn").style.display = s.mock_mode ? "inline-flex" : "none";
 
         const dot = document.getElementById("statusDot");
-        dot.className = "brand-dot";
+        dot.setAttribute("class", "brand-dot");
         if (["SYNCING","SYNCING_MEDIA","MOUNTING","DETACHING","PRUNING","REATTACHING"].includes(s.phase)) dot.classList.add("syncing");
         else if (s.paused) dot.classList.add("paused");
         else if (s.last_error) dot.classList.add("error");
