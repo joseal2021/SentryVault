@@ -714,25 +714,58 @@
       margin-top: 14px;
     }
     .book-card {
-      background: var(--sub-bg);
-      border-radius: var(--r-md);
+      background: #161618;
+      border-radius: 10px;
       padding: 10px;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      transition: transform 0.15s;
+      min-width: 0;
+      overflow: hidden;
+      transition: background 0.14s, transform 0.14s;
     }
-    .book-card:hover { transform: translateY(-2px); }
+    .book-card:hover { background: #1e1e22; transform: translateY(-2px); }
     .book-art-wrap {
       position: relative; width: 100%; aspect-ratio: 1 / 1;
-      border-radius: var(--r-sm); overflow: hidden; background: var(--pill-bg);
-      display: grid; place-items: center; color: var(--muted); font-size: 0.75rem;
+      border-radius: 6px; overflow: hidden; background: #242427;
+      display: grid; place-items: center; color: #71717a; font-size: 0.72rem;
     }
     .book-art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .book-prog-strip {
-      position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.45);
+      position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,0.55);
     }
-    .book-prog-strip > div { height: 100%; background: var(--primary); }
+    .book-prog-strip > div { height: 100%; background: #1ed760; }
+    .book-badge-corner {
+      position: absolute; top: 6px; right: 6px;
+      background: rgba(9, 9, 11, 0.78); backdrop-filter: blur(6px);
+      color: #1ed760; font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 9999px;
+    }
+    .book-title {
+      font-size: 0.86rem; font-weight: 500; color: #ffffff; line-height: 1.3;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; word-break: break-word; min-height: 2.6em;
+    }
+    .book-author {
+      font-size: 0.76rem; color: #a1a1aa;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .book-btn {
+      margin-top: auto; width: 100%; height: 34px; border-radius: 9999px; border: none;
+      background: #242427; color: #ffffff; font-family: inherit; font-size: 0.8rem; font-weight: 500;
+      cursor: pointer; transition: background 0.14s, transform 0.1s;
+    }
+    .book-btn:hover { background: #323238; }
+    .book-btn:active { transform: scale(0.96); }
+    .book-btn.in-car { background: rgba(30, 215, 96, 0.15); color: #1ed760; }
+    .book-btn.queued { background: rgba(82, 102, 235, 0.22); color: #a5b4fc; }
+    .abs-rules-drawer {
+      background: #161618; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .abs-rules-drawer label, .abs-rules-drawer .switch-desc { color: #a1a1aa; }
+    .abs-rules-drawer .switch-title { color: #ffffff; }
+    .abs-rules-drawer select { background: #242427; color: #ffffff; border-color: rgba(255,255,255,0.1); }
 
     /* ─── Clean List Rows ─── */
     .list-row {
@@ -886,18 +919,18 @@
       .seg-btn { flex-shrink: 0; height: 38px; padding: 0 15px; font-size: 0.85rem; }
 
       /* Compact 2x2 Grids for Phone Glanceability */
-      .status-widget { grid-template-columns: repeat(2, 1fr); padding: 10px; gap: 8px; }
+      .status-widget { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; gap: 8px; }
       .sw-item { padding: 8px; gap: 9px; }
       .sw-ico { width: 30px; height: 30px; border-radius: 8px; }
       .sw-ico svg { width: 16px; height: 16px; }
       .sw-val { font-size: 0.84rem; }
 
-      .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
-      .stat-card { padding: 14px 14px; }
+      .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .stat-card { padding: 14px 14px; min-width: 0; }
       .stat-val { font-size: 22px; }
       .stat-val.sm { font-size: 16px; }
 
-      .spd-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .spd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .spd-metric { padding: 10px 12px; }
       .spd-metric .spd-val { font-size: 17px; }
 
@@ -917,7 +950,9 @@
       .ms-track { padding: 8px 6px; gap: 10px; }
       .ms-sel-btn { width: 40px; height: 40px; }
 
-      .book-shelf { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .book-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .book-card { padding: 8px; gap: 6px; }
+      .book-btn { height: 36px; }
       .toast { left: 14px; right: 14px; bottom: calc(74px + env(safe-area-inset-bottom)); max-width: none; text-align: center; }
     }
 
@@ -1313,52 +1348,72 @@
 
           <!-- SUB: AUDIOBOOKSHELF -->
           <div id="sub-media-abs" class="subview">
-            <div class="card feature tight between">
-              <div>
-                <strong id="absConnTitle" style="font-weight:480">Audiobookshelf Not Connected</strong>
-                <div id="absConnStatus" class="sub" style="margin:2px 0 0">Connect your server to browse books and auto-grab In Progress reads with full cover art.</div>
+            <div class="ms-studio">
+              <div class="ms-ambient" style="background:radial-gradient(ellipse 65% 90% at 22% 10%, rgba(82,102,235,0.16), rgba(30,215,96,0.07) 45%, transparent 75%)"></div>
+
+              <!-- Compact Connected Header + Filter Bar -->
+              <div class="ms-sticky">
+                <div class="between" style="margin-bottom:12px;gap:10px">
+                  <div style="min-width:170px;flex:1">
+                    <div id="absConnTitle" style="font-weight:600;font-size:0.95rem;color:#ffffff">Audiobookshelf</div>
+                    <div id="absConnStatus" style="font-size:0.78rem;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connect your server to browse and auto-grab audiobooks</div>
+                  </div>
+                  <div class="row" style="gap:6px">
+                    <button id="absDemoBtn" type="button" class="ms-chip" style="display:none" onclick="connectABSDemo()">Demo</button>
+                    <button id="absRulesToggleBtn" type="button" class="ms-chip" style="display:none" onclick="toggleABSRules()">Rules</button>
+                    <button type="button" class="ms-chip" onclick="checkABSAutoGrab()">Refresh</button>
+                    <button type="button" class="ms-chip active" onclick="openABSModal()">Server</button>
+                  </div>
+                </div>
+
+                <div id="absSearchControls" style="display:none">
+                  <div class="ms-search-row">
+                    <div class="ms-input-wrap">
+                      <svg class="ms-mag" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input id="abs_filter" autocomplete="off" placeholder="Filter audiobooks by title or author..." oninput="browseABS(absBrowseMode)" />
+                    </div>
+                  </div>
+                  <div class="between" style="margin-top:10px;gap:8px">
+                    <div class="ms-chips" style="margin-top:0">
+                      <button type="button" class="ms-chip active" id="absMode_in_progress" onclick="browseABS('in_progress')">In Progress</button>
+                      <button type="button" class="ms-chip" id="absMode_library" onclick="browseABS('library')">All Books</button>
+                      <button type="button" class="ms-chip" id="absMode_collection" onclick="browseABS('collection')">Collection</button>
+                    </div>
+                    <button type="button" class="ms-chip" onclick="grabAllABSShown()">+ Grab All</button>
+                  </div>
+                </div>
               </div>
-              <div class="row">
-                <button id="absDemoBtn" class="btn secondary small" style="display:none" onclick="connectABSDemo()">Try Demo</button>
-                <button class="btn secondary small" onclick="checkABSAutoGrab()">Check Now</button>
-                <button class="btn small" onclick="openABSModal()">Connect Server</button>
+
+              <div class="ms-body">
+                <!-- Collapsible Auto-Grab & Library Settings Drawer (collapsed by default once connected!) -->
+                <div id="absRulesDrawer" class="abs-rules-drawer" style="display:none">
+                  <div class="form-grid" style="margin-bottom:8px">
+                    <div><label>Library</label><select id="abs_lib" onchange="saveABSSettings(true)"></select></div>
+                    <div><label>Collection / Shelf</label><select id="abs_col" onchange="saveABSSettings(false)"></select></div>
+                  </div>
+                  <div class="switch-row">
+                    <div><div class="switch-title">Auto-grab "In Progress" books</div><div class="switch-desc">Downloads books you start listening to in Audiobookshelf.</div></div>
+                    <label class="switch"><input type="checkbox" id="abs_auto_inprog" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
+                  </div>
+                  <div class="switch-row">
+                    <div><div class="switch-title">Auto-grab selected Collection</div><div class="switch-desc">Downloads every audiobook added to the chosen shelf above.</div></div>
+                    <label class="switch"><input type="checkbox" id="abs_auto_col" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
+                  </div>
+                </div>
+
+                <div id="absConnectedPanel" style="display:none">
+                  <div id="absBrowseGrid" class="book-shelf" style="margin-top:4px"></div>
+                </div>
+                <div id="absEmptyConnect" class="empty-state" style="color:#a1a1aa">
+                  Tap <strong>Server</strong> above to connect your Audiobookshelf instance.
+                </div>
               </div>
             </div>
 
-            <div id="absConnectedPanel" class="card" style="display:none">
-              <div class="between" style="margin-bottom:14px">
-                <div class="pl-pills">
-                  <button class="pl-pill active" id="absMode_in_progress" onclick="browseABS('in_progress')">In Progress</button>
-                  <button class="pl-pill" id="absMode_library" onclick="browseABS('library')">All Books</button>
-                  <button class="pl-pill" id="absMode_collection" onclick="browseABS('collection')">Collection</button>
-                </div>
-                <div class="row">
-                  <input id="abs_filter" placeholder="Filter title or author..." style="width:190px;height:32px;padding:0 12px" oninput="browseABS(absBrowseMode)" />
-                  <button class="btn secondary small" onclick="grabAllABSShown()">+ Grab All</button>
-                </div>
-              </div>
-
-              <div class="form-grid" style="margin-bottom:10px">
-                <div><label>Library</label><select id="abs_lib" onchange="saveABSSettings(true)"></select></div>
-                <div><label>Collection / Shelf</label><select id="abs_col" onchange="saveABSSettings(false)"></select></div>
-              </div>
-
-              <div class="switch-row">
-                <div><div class="switch-title">Auto-grab "In Progress" books</div><div class="switch-desc">Automatically downloads books you start listening to in Audiobookshelf.</div></div>
-                <label class="switch"><input type="checkbox" id="abs_auto_inprog" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
-              </div>
-              <div class="switch-row">
-                <div><div class="switch-title">Auto-grab selected Collection</div><div class="switch-desc">Downloads every audiobook added to the chosen shelf above.</div></div>
-                <label class="switch"><input type="checkbox" id="abs_auto_col" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
-              </div>
-
-              <div id="absBrowseGrid" class="book-shelf"></div>
-            </div>
-
-            <div class="card">
+            <div class="ms-pl-card">
               <div class="between" style="margin-bottom:10px">
-                <h2>Car Audiobook Queue</h2>
-                <span class="sub" style="margin:0">Organized in <code>/Audiobooks/Author/Book/</code></span>
+                <h2 style="margin:0;color:#ffffff">Car Audiobook Queue</h2>
+                <span class="sub" style="margin:0"><code>/Audiobooks/Author/Book/</code></span>
               </div>
               <div id="absQueueList"></div>
             </div>
@@ -1932,6 +1987,9 @@
       sec.querySelectorAll(".seg-btn").forEach(b => b.classList.remove("active"));
       sec.querySelectorAll(".subview").forEach(v => v.classList.remove("active"));
       btn.classList.add("active");
+      if (window.innerWidth <= 860 && btn.scrollIntoView) {
+        btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
       document.getElementById(`sub-${section}-${sub}`).classList.add("active");
       if (sub === "events") loadEvents();
       if (sub === "diag") { loadLogs(); loadYtDlpStatus(); }
@@ -2578,13 +2636,25 @@
     }
 
     // ─── Audiobookshelf Studio ───
-    let absConn = null, absBrowseMode = "in_progress", absBrowsedBooks = [], absInitDone = false;
+    let absConn = null, absBrowseMode = "in_progress", absBrowsedBooks = [], absQueueBooks = [], absInitDone = false;
 
     function openABSModal() { openModal("modal-abs"); setTimeout(() => document.getElementById("abs_url").focus(), 50); }
+    function toggleABSRules() {
+      const d = document.getElementById("absRulesDrawer"), b = document.getElementById("absRulesToggleBtn");
+      const open = d.style.display === "none";
+      d.style.display = open ? "block" : "none";
+      if (b) b.classList.toggle("active", open);
+    }
+    function absStatusByID() {
+      const map = new Map();
+      for (const b of absQueueBooks) map.set(b.item_id, b);
+      return map;
+    }
     async function loadABSState() {
       try {
         const d = await api("/api/media/abs/state");
         absConn = d.connection || {};
+        absQueueBooks = d.books || [];
         if (!document.getElementById("abs_url").value && absConn.server_url) document.getElementById("abs_url").value = absConn.server_url;
         if (!document.getElementById("abs_token").value && absConn.api_key) document.getElementById("abs_token").value = absConn.api_key;
         document.getElementById("abs_auto_inprog").checked = !!absConn.auto_grab_in_progress;
@@ -2595,36 +2665,34 @@
           document.getElementById("absConnStatus").textContent = absConn.server_url;
           if (!absInitDone) { absInitDone = true; connectABS(true); }
         }
-        renderABSQueue(d.books || []);
+        renderABSQueue(absQueueBooks);
+        if (absBrowsedBooks.length) renderABSBrowseGrid();
       } catch (e) {}
     }
 
     function renderABSQueue(books) {
       const box = document.getElementById("absQueueList");
-      if (!books.length) { box.innerHTML = '<div class="empty-state">No audiobooks queued yet.</div>'; return; }
+      if (!books.length) { box.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No audiobooks queued yet.</div>'; return; }
       box.innerHTML = books.map(b => {
-        let badge = '<span class="pill warn">Queued</span>', prog = "";
+        let badge = '<span class="pill warn">Queued</span>';
         if (b.status === "downloading") {
           const pct = Math.round(b.progress_pct || 0);
-          badge = `<span class="pill accent">${b.files_done}/${b.num_files||"?"} · ${pct}%</span>`;
-          prog = `<div class="bar" style="width:110px;margin-top:5px"><div style="width:${pct}%"></div></div>`;
-        } else if (b.status === "ready") badge = '<span class="pill ok">Ready</span>';
-        else if (b.status === "synced") badge = '<span class="pill ok">In Car</span>';
+          badge = `<span class="pill accent">${pct}%</span>`;
+        } else if (b.status === "ready") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">Ready</span>';
+        else if (b.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (b.status === "error") badge = `<span class="pill danger" title="${escapeHtml(b.error||"")}">Failed</span>`;
 
-        return `<div class="list-row">
-          <div class="list-left">
-            ${b.has_cover ? `<img class="mini-thumb" src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" onerror="this.outerHTML='<div class=mini-thumb>BOOK</div>'" />` : '<div class="mini-thumb">BOOK</div>'}
-            <div class="meta-col">
-              <div class="meta-title">${escapeHtml(b.title)}</div>
-              <div class="meta-sub">${escapeHtml(b.author || "Unknown")}${b.series ? " · " + escapeHtml(b.series) : ""}${b.duration_sec ? " · " + fmtHours(b.duration_sec) : ""}</div>
-            </div>
+        return `<div class="ms-track">
+          <div class="ms-art-wrap">
+            <img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" loading="lazy" onerror="this.style.display='none'" />
           </div>
-          <div class="row" style="gap:4px">
-            <div>${badge}${prog}</div>
-            ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
-            <button class="icon-btn danger" title="Remove" onclick="removeABSBook('${b.item_id}')">${ICON_TRASH}</button>
+          <div class="ms-tmeta">
+            <div class="ms-ttitle" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
+            <div class="ms-tsub"><span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}</div>
           </div>
+          ${badge}
+          ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
+          <button class="icon-btn danger" title="Remove" onclick="removeABSBook('${b.item_id}')">${ICON_TRASH}</button>
         </div>`;
       }).join("");
     }
@@ -2644,11 +2712,15 @@
         absConn = res.connection;
         document.getElementById("abs_pass").value = "";
         document.getElementById("abs_token").value = absConn.api_key || "";
-        document.getElementById("absConnTitle").textContent = "Audiobookshelf Connected";
-        document.getElementById("absConnStatus").textContent = `${absConn.server_url} · ${(res.libraries||[]).length} library(s)`;
+        document.getElementById("absConnTitle").textContent = "Audiobookshelf";
+        document.getElementById("absConnStatus").textContent = `${absConn.server_url} · ${(res.libraries||[]).length} library`;
         document.getElementById("abs_lib").innerHTML = (res.libraries||[]).map(l => `<option value="${l.id}" ${l.id===absConn.library_id?'selected':''}>${escapeHtml(l.name)}</option>`).join("");
         populateABSCols(res.collections || []);
         document.getElementById("absConnectedPanel").style.display = "block";
+        document.getElementById("absSearchControls").style.display = "block";
+        document.getElementById("absRulesToggleBtn").style.display = "inline-flex";
+        document.getElementById("absDemoBtn").style.display = "none";
+        document.getElementById("absEmptyConnect").style.display = "none";
         closeModal("modal-abs");
         if (!silent) showToast("Connected to Audiobookshelf");
         await browseABS(absBrowseMode);
@@ -2667,36 +2739,56 @@
         showToast("Auto-grab rules updated"); await browseABS(absBrowseMode); setTimeout(loadABSState, 400);
       } catch (e) { showToast(e.message, true); }
     }
+    function renderABSBrowseGrid() {
+      const grid = document.getElementById("absBrowseGrid");
+      const qMap = absStatusByID();
+      grid.innerHTML = absBrowsedBooks.length ? absBrowsedBooks.map((b, i) => {
+        const q = qMap.get(b.item_id);
+        let btnCls = "book-btn", btnTxt = "+ Grab", disabled = "";
+        if (q) {
+          if (q.status === "synced") { btnCls = "book-btn in-car"; btnTxt = "✓ In Car"; disabled = "disabled"; }
+          else if (q.status === "ready") { btnCls = "book-btn in-car"; btnTxt = "✓ Ready"; disabled = "disabled"; }
+          else if (q.status === "downloading") { btnCls = "book-btn queued"; btnTxt = `${Math.round(q.progress_pct||0)}%`; disabled = "disabled"; }
+          else if (q.status === "queued") { btnCls = "book-btn queued"; btnTxt = "✓ Queued"; disabled = "disabled"; }
+        }
+        return `<div class="book-card">
+          <div class="book-art-wrap">
+            ${b.has_cover ? `<img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" loading="lazy" />` : '<span>AUDIOBOOK</span>'}
+            ${b.progress_pct > 0 ? `<div class="book-prog-strip"><div style="width:${Math.min(100,b.progress_pct)}%"></div></div>` : ''}
+            ${b.progress_pct > 0 ? `<span class="book-badge-corner">${Math.round(b.progress_pct)}%</span>` : ''}
+          </div>
+          <div class="book-title" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
+          <div class="book-author">${escapeHtml(b.author || "Unknown")}${b.duration_sec ? " · " + fmtHours(b.duration_sec) : ""}</div>
+          <button id="absGrab_${i}" type="button" class="${btnCls}" ${disabled} onclick="grabABSBook(${i})">${btnTxt}</button>
+        </div>`;
+      }).join("") : '<div class="empty-state" style="color:#a1a1aa">No audiobooks found.</div>';
+    }
     async function browseABS(mode) {
       absBrowseMode = mode;
       ["in_progress","library","collection"].forEach(m => document.getElementById("absMode_"+m)?.classList.toggle("active", m === mode));
       const grid = document.getElementById("absBrowseGrid");
       const lib = document.getElementById("abs_lib").value, col = document.getElementById("abs_col").value, q = document.getElementById("abs_filter").value.trim();
-      if (mode === "collection" && !col) { grid.innerHTML = '<div class="sub">Pick a Collection above first.</div>'; absBrowsedBooks = []; return; }
+      if (mode === "collection" && !col) {
+        document.getElementById("absRulesDrawer").style.display = "block";
+        document.getElementById("absRulesToggleBtn")?.classList.add("active");
+        grid.innerHTML = '<div class="empty-state" style="color:#a1a1aa">Pick a Collection in Rules above.</div>';
+        absBrowsedBooks = [];
+        return;
+      }
       try {
         const data = await api("/api/media/abs/browse?" + new URLSearchParams({ mode, library_id: lib, collection_id: col, q }));
         absBrowsedBooks = data.books || [];
-        grid.innerHTML = absBrowsedBooks.length ? absBrowsedBooks.map((b, i) => `
-          <div class="book-card">
-            <div class="book-art-wrap">
-              ${b.has_cover ? `<img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" />` : '<span>AUDIOBOOK</span>'}
-              ${b.progress_pct > 0 ? `<div class="book-prog-strip"><div style="width:${Math.min(100,b.progress_pct)}%"></div></div>` : ''}
-            </div>
-            <div class="meta-col">
-              <div class="meta-title" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
-              <div class="meta-sub">${escapeHtml(b.author || "Unknown")}${b.duration_sec ? " · " + fmtHours(b.duration_sec) : ""}</div>
-            </div>
-            <button id="absGrab_${i}" class="btn secondary small" style="width:100%" onclick="grabABSBook(${i})">+ Grab</button>
-          </div>`).join("") : '<div class="empty-state">No audiobooks found.</div>';
-      } catch (e) { grid.innerHTML = `<div class="sub" style="color:#d65c7a">${escapeHtml(e.message)}</div>`; }
+        renderABSBrowseGrid();
+      } catch (e) { grid.innerHTML = `<div class="sub" style="color:#f87171">${escapeHtml(e.message)}</div>`; }
     }
     async function grabABSBook(i) {
       const book = absBrowsedBooks[i]; if (!book) return;
+      const b = document.getElementById("absGrab_" + i);
+      if (b) { b.textContent = "✓ Queued"; b.className = "book-btn queued"; b.disabled = true; }
       try {
         const res = await api("/api/media/abs/queue", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ books: [book] }) });
-        const b = document.getElementById("absGrab_" + i); if (b) { b.textContent = "✓ Queued"; b.disabled = true; }
         showToast(res.added ? `Downloading "${book.title}"` : "Already in queue"); await loadABSState();
-      } catch (e) { showToast(e.message, true); }
+      } catch (e) { showToast(e.message, true); renderABSBrowseGrid(); }
     }
     async function grabAllABSShown() {
       if (!absBrowsedBooks.length) return;
@@ -2712,7 +2804,7 @@
 
     // ─── Direct Upload & Staged Files ───
     async function loadStagedMedia() {
-      const files = await api("/api/media/staging");
+      const files = (await api("/api/media/staging")) || [];
       const box = document.getElementById("stagedList");
       box.innerHTML = files.length ? files.map(f => `
         <div class="list-row">
