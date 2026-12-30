@@ -418,6 +418,253 @@
     .switch input:checked + .slider { background: var(--primary); }
     .switch input:checked + .slider::before { transform: translateX(18px); }
 
+    /* ─── Unified Appliance Status Widget ─── */
+    .status-widget {
+      background: var(--card-bg);
+      border-radius: var(--r-md);
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-card);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 10px;
+      position: relative;
+    }
+    .sw-item {
+      display: flex; align-items: center; gap: 11px;
+      padding: 8px 10px; border-radius: var(--r-sm);
+      background: var(--sub-bg);
+      min-width: 0;
+    }
+    .sw-ico {
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: var(--pill-bg); color: var(--muted);
+    }
+    .sw-ico svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; }
+    .sw-ico.ok { background: rgba(30, 215, 96, 0.14); color: #22c55e; }
+    .sw-ico.accent { background: rgba(82, 102, 235, 0.18); color: #7c8cf8; }
+    .sw-ico.rec { background: rgba(255, 59, 48, 0.16); color: #ff4d42; }
+    .sw-ico.warn { background: rgba(245, 158, 11, 0.16); color: #f59e0b; }
+    .sw-ico.danger { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .sw-meta { min-width: 0; flex: 1; }
+    .sw-lbl { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); line-height: 1.2; }
+    .sw-val { font-size: 0.9rem; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .sw-sub { font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* ─── Spotify / YouTube Music Inspired Search Studio ─── */
+    .ms-studio {
+      background: #0f0f0f;
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 0 0 20px;
+      margin-bottom: 18px;
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .ms-ambient {
+      position: absolute; inset: 0 0 auto 0; height: 260px; pointer-events: none;
+      background: radial-gradient(ellipse 65% 90% at 22% 10%, rgba(30, 215, 96, 0.14), rgba(82, 102, 235, 0.08) 45%, transparent 75%);
+      transition: background 0.4s ease;
+    }
+    .ms-sticky {
+      position: sticky; top: 0; z-index: 12;
+      background: rgba(15, 15, 15, 0.84);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+    .ms-search-row { display: flex; gap: 10px; align-items: center; }
+    .ms-input-wrap {
+      flex: 1; display: flex; align-items: center; gap: 10px;
+      height: 46px; padding: 0 14px 0 16px;
+      background: #1b1b1f; border-radius: 9999px;
+      border: 1.5px solid transparent;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .ms-input-wrap:hover { background: #222226; }
+    .ms-input-wrap:focus-within { background: #222226; border-color: #1ed760; }
+    .ms-input-wrap svg.ms-mag { width: 18px; height: 18px; stroke: #a1a1aa; fill: none; stroke-width: 2; flex-shrink: 0; }
+    .ms-input-wrap input {
+      flex: 1; min-width: 0; height: 100%; border: none; background: transparent;
+      color: #ffffff; font-size: 0.94rem; padding: 0; box-shadow: none;
+    }
+    .ms-input-wrap input::placeholder { color: #71717a; }
+    .ms-input-wrap input:focus { border: none; box-shadow: none; }
+    .ms-kbd {
+      font-family: var(--font-mono); font-size: 11px; color: #71717a;
+      background: #27272a; border-radius: 5px; padding: 2px 6px; flex-shrink: 0;
+    }
+    .ms-clear {
+      width: 28px; height: 28px; border-radius: 9999px; border: none;
+      background: #2a2a2f; color: #e4e4e7; font-size: 15px; line-height: 1;
+      display: none; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    }
+    .ms-clear:hover { background: #3f3f46; }
+    .ms-pl-select {
+      width: auto; min-width: 156px; max-width: 210px; height: 42px;
+      border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #242427; color: #ffffff; font-size: 0.84rem; font-weight: 500;
+      padding: 0 14px; cursor: pointer;
+    }
+    .ms-pl-select:focus { border-color: #1ed760; box-shadow: none; }
+    .ms-chips {
+      display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; padding-bottom: 2px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .ms-chips::-webkit-scrollbar { display: none; }
+    .ms-chip {
+      height: 32px; padding: 0 14px; border-radius: 9999px; border: none; flex-shrink: 0;
+      background: #242427; color: #e4e4e7; font-family: inherit; font-size: 0.82rem; font-weight: 500;
+      cursor: pointer; transition: background 0.14s, color 0.14s;
+    }
+    .ms-chip:hover { background: #2e2e33; }
+    .ms-chip.active { background: #ffffff; color: #09090b; }
+
+    .ms-body { padding: 18px 20px 4px; position: relative; z-index: 1; }
+    .ms-sec-title { font-size: 16px; font-weight: 600; color: #ffffff; margin: 0 0 12px; letter-spacing: -0.01em; }
+
+    /* Zero-Query: Recent Searches + Mood/Genre Grid */
+    .ms-recent-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      height: 44px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+      transition: background 0.12s;
+    }
+    .ms-recent-row:hover { background: #1f1f23; }
+    .ms-recent-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; color: #e4e4e7; font-size: 0.9rem; }
+    .ms-recent-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ms-recent-del {
+      width: 28px; height: 28px; border: none; border-radius: 9999px; background: transparent;
+      color: #71717a; cursor: pointer; display: grid; place-items: center;
+    }
+    .ms-recent-del:hover { background: #2a2a2f; color: #ffffff; }
+
+    .ms-mood-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+    }
+    @media (max-width: 900px) { .ms-mood-grid { grid-template-columns: repeat(2, 1fr); } }
+    .ms-mood-tile {
+      position: relative; height: 96px; border-radius: 8px; padding: 14px; overflow: hidden;
+      cursor: pointer; border: none; text-align: left; color: #ffffff;
+      font-family: inherit; transition: filter 0.14s, transform 0.12s;
+    }
+    .ms-mood-tile:hover { filter: brightness(1.1); }
+    .ms-mood-tile:active { transform: scale(0.98); }
+    .ms-mood-tile .ms-mood-label { font-size: 0.98rem; font-weight: 600; position: relative; z-index: 2; }
+    .ms-mood-tile .ms-mood-sub { font-size: 0.74rem; opacity: 0.85; position: relative; z-index: 2; margin-top: 2px; }
+    .ms-mood-art {
+      position: absolute; right: -10px; bottom: -10px; width: 64px; height: 64px;
+      border-radius: 6px; transform: rotate(22deg);
+      background: rgba(0, 0, 0, 0.25); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+      display: grid; place-items: center; font-size: 24px;
+    }
+
+    /* Active Results: 12-Col Asymmetric Split (Top Result + Songs) */
+    .ms-split { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; align-items: start; }
+    .ms-top-col { grid-column: span 5; min-width: 0; }
+    .ms-songs-col { grid-column: span 7; min-width: 0; }
+    @media (max-width: 768px) {
+      .ms-search-row { flex-wrap: wrap; }
+      .ms-pl-select { width: 100%; max-width: none; }
+      .ms-split { grid-template-columns: 1fr; }
+      .ms-top-col, .ms-songs-col { grid-column: span 1; }
+    }
+    .ms-top-card {
+      background: #161618; border-radius: 10px; padding: 18px;
+      transition: background 0.15s; position: relative;
+    }
+    .ms-top-card:hover { background: #222226; }
+    .ms-top-art { width: 88px; height: 88px; border-radius: 6px; object-fit: cover; background: #242427; box-shadow: 0 8px 24px rgba(0,0,0,0.45); display: block; margin-bottom: 14px; }
+    .ms-top-title { font-size: 20px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+    .ms-top-sub { font-size: 0.86rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+    .ms-top-badge { background: #242427; color: #ffffff; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 9999px; }
+    .ms-top-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; gap: 10px; }
+
+    /* Uniform 64px Borderless Track Row (No Dividers, No Layout Shift) */
+    .ms-track {
+      display: flex; align-items: center; gap: 12px;
+      height: 64px; padding: 8px 12px; border-radius: 8px;
+      transition: background 0.12s; cursor: default;
+    }
+    .ms-track:hover, .ms-track.kb-active { background: #1f1f23; }
+    .ms-track.kb-active { outline: 1.5px solid rgba(30, 215, 96, 0.55); outline-offset: -1.5px; }
+    .ms-art-wrap {
+      position: relative; width: 48px; height: 48px; border-radius: 4px;
+      overflow: hidden; background: #242427; flex-shrink: 0;
+    }
+    .ms-art-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ms-art-scrim {
+      position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55);
+      display: grid; place-items: center; opacity: 0; transition: opacity 0.12s;
+    }
+    .ms-track:hover .ms-art-scrim, .ms-track.kb-active .ms-art-scrim { opacity: 1; }
+    .ms-art-scrim svg { width: 18px; height: 18px; fill: #ffffff; }
+    .ms-tmeta { flex: 1; min-width: 0; }
+    .ms-ttitle { font-size: 0.92rem; font-weight: 500; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+    .ms-ttitle.added { color: #1ed760; }
+    .ms-tsub { font-size: 0.8rem; font-weight: 400; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+    .ms-dur { font-size: 0.8rem; color: #a1a1aa; font-variant-numeric: tabular-nums; flex-shrink: 0; min-width: 38px; text-align: right; }
+    .ms-sel-btn {
+      width: 36px; height: 36px; border-radius: 9999px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1.5px solid #52525b; background: transparent; color: #e4e4e7;
+      cursor: pointer; transition: transform 0.1s, background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .ms-sel-btn:hover { border-color: #ffffff; color: #ffffff; background: rgba(255,255,255,0.08); }
+    .ms-sel-btn:active { transform: scale(0.92); }
+    .ms-sel-btn.selected { background: #1ed760; border-color: #1ed760; color: #09090b; }
+    .ms-sel-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.3; }
+    .ms-add-pill {
+      height: 36px; padding: 0 16px; border-radius: 9999px; border: none;
+      background: #1ed760; color: #09090b; font-family: inherit; font-size: 0.84rem; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: transform 0.1s, filter 0.14s;
+    }
+    .ms-add-pill:hover { filter: brightness(1.08); }
+    .ms-add-pill:active { transform: scale(0.95); }
+    .ms-add-pill.added { background: #242427; color: #1ed760; }
+
+    /* Shimmering Skeleton Loaders */
+    @keyframes msShimmer { 0% { background-position: -240px 0; } 100% { background-position: 240px 0; } }
+    .ms-skel {
+      background: linear-gradient(90deg, #1b1b1f 25%, #27272c 50%, #1b1b1f 75%);
+      background-size: 480px 100%; animation: msShimmer 1.3s infinite linear;
+      border-radius: 4px;
+    }
+
+    /* Car Playlist Dark Container Matching Track Language */
+    .ms-pl-card {
+      background: #121215; color: #ffffff; border-radius: 16px; padding: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.06); margin-bottom: 18px;
+    }
+    .ms-pl-card .sub { color: #a1a1aa; }
+    .ms-pl-card .icon-btn { color: #a1a1aa; }
+    .ms-pl-card .icon-btn:hover { background: #242427; color: #ffffff; }
+    .ms-pl-card .pl-pill { background: #242427; color: #e4e4e7; }
+    .ms-pl-card .pl-pill.active { background: #ffffff; color: #09090b; font-weight: 600; }
+
+    /* ─── Rich Speed Test Panel ─── */
+    .spd-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px; margin: 14px 0;
+    }
+    .spd-metric {
+      background: var(--sub-bg); border-radius: var(--r-sm); padding: 12px 14px;
+    }
+    .spd-metric .spd-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .spd-metric .spd-val { font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 3px; }
+    .spd-metric .spd-sub { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+    .spd-spark {
+      display: flex; align-items: flex-end; gap: 4px; height: 42px;
+      padding: 6px 8px; border-radius: var(--r-sm); background: var(--sub-bg);
+      margin-bottom: 12px;
+    }
+    .spd-spark > div {
+      flex: 1; background: var(--primary); border-radius: 3px 3px 0 0; min-height: 3px;
+      transition: height 0.15s ease; opacity: 0.85;
+    }
+
     /* ─── Mercury Capsule Search Bar ─── */
     .capsule-search {
       display: flex; align-items: center; gap: 6px;
@@ -647,17 +894,15 @@
         <!-- ══════════ 1. DASHBOARD ══════════ -->
         <section id="sec-dashboard" class="section active">
           <div class="page-header">
-            <div>
-              <div class="eyebrow-row">
-                <span class="tesla-lockup" aria-hidden="true">
-                  <svg width="18" height="18" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="14" fill="#E31937"/><path d="M13 21.5C21.8 18.4 42.2 18.4 51 21.5L49.2 24.3C41.4 21.6 22.6 21.6 14.8 24.3Z" fill="#FFF"/><path d="M17.2 26.2C22.4 24.6 27.6 24.1 30.2 24.1L32 27.1L33.8 24.1C36.4 24.1 41.6 24.6 46.8 26.2C45.3 28.4 43.3 29.7 40.3 29.8C38.6 28.2 36.2 27.5 34.4 27.5L32 49.5L29.6 27.5C27.8 27.5 25.4 28.2 23.7 29.8C20.7 29.7 18.7 28.4 17.2 26.2Z" fill="#FFF"/></svg>
-                  <span class="sep"></span>
-                  <svg width="17" height="17" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
-                  <svg width="18" height="18" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
-                </span>
-                <div class="eyebrow">Pi Zero 2 W · Dual-LUN Appliance</div>
-              </div>
+            <div class="row" style="gap:12px">
+              <span class="tesla-lockup" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="14" fill="#E31937"/><path d="M13 21.5C21.8 18.4 42.2 18.4 51 21.5L49.2 24.3C41.4 21.6 22.6 21.6 14.8 24.3Z" fill="#FFF"/><path d="M17.2 26.2C22.4 24.6 27.6 24.1 30.2 24.1L32 27.1L33.8 24.1C36.4 24.1 41.6 24.6 46.8 26.2C45.3 28.4 43.3 29.7 40.3 29.8C38.6 28.2 36.2 27.5 34.4 27.5L32 49.5L29.6 27.5C27.8 27.5 25.4 28.2 23.7 29.8C20.7 29.7 18.7 28.4 17.2 26.2Z" fill="#FFF"/></svg>
+                <span class="sep"></span>
+                <svg width="22" height="22" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+                <svg width="24" height="24" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+              </span>
               <h1 class="page-title">Dashboard</h1>
+              <span id="mockBadge" class="pill warn" style="display:none">Mock</span>
             </div>
             <div class="row">
               <button id="pauseBtn" class="btn secondary" onclick="togglePause()">Pause Auto-Sync</button>
@@ -666,17 +911,50 @@
             </div>
           </div>
 
-          <div class="card feature tight between">
-            <div class="row" style="gap:8px">
-              <span id="phasePill" class="pill accent">LOADING</span>
-              <span id="gadgetPill" class="pill">USB: —</span>
-              <span id="mountPill" class="pill">Image: —</span>
-              <span id="udcPill" class="pill">Link: —</span>
-              <span id="powerPill" class="pill ok">Power: OK</span>
-              <span id="mockBadge" class="pill warn" style="display:none">Mock Mode</span>
+          <!-- Unified System Status Widget -->
+          <div class="status-widget">
+            <div class="sw-item">
+              <div id="swPhaseIco" class="sw-ico rec">
+                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" stroke="currentColor" stroke-width="6"/><circle cx="32" cy="32" r="11" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <div class="sw-meta">
+                <div class="sw-lbl">Status</div>
+                <div id="phasePill" class="sw-val">Loading</div>
+                <div id="phaseSub" class="sw-sub">Auto-sync active</div>
+              </div>
             </div>
-            <div id="lastErrBox" class="sub" style="color:#d65c7a;display:none;margin:0"></div>
+            <div class="sw-item">
+              <div id="swUsbIco" class="sw-ico ok">
+                <svg viewBox="0 0 24 24"><path d="M12 2v13"/><path d="M9 5l3-3 3 3"/><circle cx="12" cy="18" r="3"/><path d="M12 12l5-3V7"/><circle cx="17" cy="6" r="1.5"/><path d="M12 10L7 7V5"/><rect x="5.5" y="3.5" width="3" height="3" rx="0.5"/></svg>
+              </div>
+              <div class="sw-meta">
+                <div class="sw-lbl">USB Drive</div>
+                <div id="gadgetPill" class="sw-val">—</div>
+                <div id="udcPill" class="sw-sub">Link: —</div>
+              </div>
+            </div>
+            <div class="sw-item">
+              <div id="swSnapIco" class="sw-ico accent">
+                <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              </div>
+              <div class="sw-meta">
+                <div class="sw-lbl">Snapshot</div>
+                <div id="mountPill" class="sw-val">—</div>
+                <div id="mountSub" class="sw-sub">Storage engine</div>
+              </div>
+            </div>
+            <div class="sw-item">
+              <div id="swPwrIco" class="sw-ico ok">
+                <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </div>
+              <div class="sw-meta">
+                <div class="sw-lbl">Power &amp; Thermal</div>
+                <div id="powerPill" class="sw-val">5V Stable</div>
+                <div id="powerSub" class="sw-sub">—</div>
+              </div>
+            </div>
           </div>
+          <div id="lastErrBox" class="card tight" style="color:#ff6b6b;display:none;border:1px solid rgba(255,59,48,0.35)"></div>
 
           <div id="healthAlertCard" class="card tight" style="display:none;border:1px solid rgba(255,59,48,0.45)">
             <div class="between">
@@ -720,6 +998,24 @@
               <div id="lastSync" class="stat-val sm">Never</div>
               <div id="uptimeSub" class="sub">Uptime: —</div>
             </div>
+            <div class="stat-card">
+              <div class="between">
+                <div class="eyebrow" style="margin:0">CPU Usage</div>
+                <span id="cpuTempPill" class="sub" style="margin:0">—</span>
+              </div>
+              <div id="cpuPct" class="stat-val">—</div>
+              <div id="cpuBar" class="bar"><div style="width:0%"></div></div>
+              <div id="cpuSub" class="sub">Quad-core ARM</div>
+            </div>
+            <div class="stat-card">
+              <div class="between">
+                <div class="eyebrow" style="margin:0">Memory (RAM)</div>
+                <span id="heapSub" class="sub" style="margin:0">—</span>
+              </div>
+              <div id="ramPct" class="stat-val">—</div>
+              <div id="ramBar" class="bar"><div style="width:0%"></div></div>
+              <div id="ramSub" class="sub">Checking memory...</div>
+            </div>
           </div>
 
           <div class="card">
@@ -739,14 +1035,11 @@
         <!-- ══════════ 2. DASHCAM (4-CAM VIEWER + EVENTS) ══════════ -->
         <section id="sec-dashcam" class="section">
           <div class="page-header">
-            <div>
-              <div class="eyebrow-row">
-                <span class="tesla-lockup" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
-                  <svg width="17" height="17" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
-                </span>
-                <div class="eyebrow">Sentry &amp; Saved Footage</div>
-              </div>
+            <div class="row" style="gap:12px">
+              <span class="tesla-lockup" aria-hidden="true">
+                <svg width="21" height="21" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
+                <svg width="23" height="23" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
+              </span>
               <h1 class="page-title">Dashcam</h1>
             </div>
             <button class="btn secondary" onclick="refreshViewerSnapshot()">Refresh Live Snapshot</button>
@@ -817,10 +1110,7 @@
         <!-- ══════════ 3. MUSIC & BOOKS (CLEAN SEGMENTED STUDIO) ══════════ -->
         <section id="sec-media" class="section">
           <div class="page-header">
-            <div>
-              <div class="eyebrow">LUN 1 · Read-Only Tesla Media Drive</div>
-              <h1 class="page-title">Music &amp; Books</h1>
-            </div>
+            <h1 class="page-title">Music &amp; Books</h1>
             <button class="btn" onclick="triggerSync()">Sync to Car Now</button>
           </div>
 
@@ -831,39 +1121,64 @@
             <button class="seg-btn" onclick="switchSub('media','upload',this)">Upload &amp; Servers</button>
           </div>
 
-          <!-- SUB: YOUTUBE MUSIC -->
+          <!-- SUB: YOUTUBE MUSIC (Spotify / YT Music Architecture) -->
           <div id="sub-media-yt" class="subview active">
-            <div class="card feature">
-              <div class="between" style="margin-bottom:12px">
-                <div>
-                  <h2>Search &amp; Auto-Grab</h2>
-                  <div class="sub">Clean song titles, artist tags &amp; square 600px album art are embedded automatically.</div>
+            <div class="ms-studio">
+              <div id="msAmbient" class="ms-ambient"></div>
+              <div class="ms-sticky">
+                <form class="ms-search-row" onsubmit="event.preventDefault(); searchYouTube(true);">
+                  <div class="ms-input-wrap">
+                    <svg class="ms-mag" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input id="ytQuery" autocomplete="off" placeholder="What do you want to add to your car? Search or paste a YouTube link..." oninput="onMusicQueryInput(this.value)" onkeydown="onMusicSearchKeydown(event)" />
+                    <button id="ytClearBtn" type="button" class="ms-clear" title="Clear search" onclick="clearMusicSearch()">&times;</button>
+                    <span id="ytKbdHint" class="ms-kbd">/</span>
+                  </div>
+                  <select id="ytTargetPlaylist" class="ms-pl-select" title="Target Car Playlist" onchange="onTargetPlaylistChanged(this.value)"></select>
+                </form>
+                <div class="ms-chips" id="msCategoryChips">
+                  <button type="button" class="ms-chip active" data-cat="all" onclick="setMusicCategory('all',this)">All</button>
+                  <button type="button" class="ms-chip" data-cat="songs" onclick="setMusicCategory('songs',this)">Songs</button>
+                  <button type="button" class="ms-chip" data-cat="artists" onclick="setMusicCategory('artists',this)">Artists</button>
+                  <button type="button" class="ms-chip" data-cat="albums" onclick="setMusicCategory('albums',this)">Albums</button>
+                  <button type="button" class="ms-chip" data-cat="playlists" onclick="setMusicCategory('playlists',this)">Playlists</button>
                 </div>
-                <button id="ytPauseBtn" class="btn secondary small" onclick="toggleYTPause()">Pause Queue</button>
               </div>
 
-              <form class="capsule-search" onsubmit="event.preventDefault(); searchYouTube();">
-                <input id="ytQuery" placeholder="Search songs, artists, or paste a YouTube playlist link..." />
-                <select id="ytTargetPlaylist"></select>
-                <button id="ytSearchBtn" type="submit" class="btn">Search</button>
-              </form>
+              <div class="ms-body">
+                <!-- Zero-Query Browse State -->
+                <div id="msZeroState">
+                  <div id="msRecentWrap" style="display:none;margin-bottom:20px">
+                    <div class="between" style="margin-bottom:8px">
+                      <h3 class="ms-sec-title" style="margin:0">Recent searches</h3>
+                      <button type="button" class="ms-chip" style="height:26px;font-size:12px" onclick="clearAllRecentSearches()">Clear all</button>
+                    </div>
+                    <div id="msRecentList"></div>
+                  </div>
+                  <h3 class="ms-sec-title">Browse by mood &amp; drive</h3>
+                  <div id="msMoodGrid" class="ms-mood-grid"></div>
+                </div>
 
-              <div id="ytResultsBar" class="between" style="display:none;margin-top:14px">
-                <span id="ytResultsCount" class="sub" style="margin:0"></span>
-                <button class="btn secondary small" onclick="addAllSearchResults()">+ Add All</button>
+                <!-- Active Search Results / Skeletons -->
+                <div id="msResultsWrap" style="display:none">
+                  <div id="ytResultsBar" class="between" style="margin-bottom:14px">
+                    <span id="ytResultsCount" style="font-size:0.82rem;color:#a1a1aa"></span>
+                    <button id="ytAddAllBtn" type="button" class="ms-chip" onclick="addAllSearchResults()">+ Add All to Playlist</button>
+                  </div>
+                  <div id="ytResults"></div>
+                </div>
               </div>
-              <div id="ytResults" class="media-grid"></div>
             </div>
 
-            <div class="card">
+            <div class="ms-pl-card">
               <div class="between" style="margin-bottom:14px">
                 <div id="plTabs" class="pl-pills"></div>
                 <div class="row">
+                  <button id="ytPauseBtn" class="btn secondary small" onclick="toggleYTPause()">Pause Queue</button>
                   <button class="btn secondary small" onclick="checkWatchedPlaylists()">Check Linked</button>
-                  <button class="btn secondary small" onclick="openNewPlaylistModal()">+ New Playlist</button>
+                  <button class="btn small" onclick="openNewPlaylistModal()">+ New Playlist</button>
                 </div>
               </div>
-              <div id="plHeader" class="between" style="margin-bottom:10px"></div>
+              <div id="plHeader" class="between" style="margin-bottom:8px"></div>
               <div id="plTracks"></div>
             </div>
           </div>
@@ -1033,10 +1348,7 @@
         <!-- ══════════ 4. SETTINGS (BACKUPS / SYSTEM / ALERTS / DIAGNOSTICS) ══════════ -->
         <section id="sec-settings" class="section">
           <div class="page-header">
-            <div>
-              <div class="eyebrow">Appliance Configuration</div>
-              <h1 class="page-title">Settings</h1>
-            </div>
+            <h1 class="page-title">Settings</h1>
           </div>
 
           <div class="seg-bar">
@@ -1204,16 +1516,45 @@
               </div>
             </div>
 
-            <div class="card feature tight between">
-              <div>
-                <h3 style="margin:0">Garage Wi-Fi Speed Test &amp; Diagnostics</h3>
-                <div id="speedOut" class="sub" style="margin:4px 0 0">Ready to test Pi Zero 2 W throughput · Diagnostic ZIP automatically redacts all secrets.</div>
+            <div class="card">
+              <div class="between" style="margin-bottom:6px">
+                <div>
+                  <h2>Garage Wi-Fi Speed Test &amp; Diagnostics</h2>
+                  <div id="speedOut" class="sub" style="margin:4px 0 0">Measure real garage throughput, ping latency, and estimated TeslaCam upload times.</div>
+                </div>
+                <div class="row">
+                  <span id="speedGrade" class="pill" style="display:none">—</span>
+                  <button id="speedBtn" class="btn small" onclick="runSpeedTest()">Run 5s Test</button>
+                  <a href="/api/diagnostics/bundle" class="btn secondary small">Download Diagnostics (.zip)</a>
+                  <a href="/api/diagnostics" class="btn secondary small">JSON</a>
+                </div>
               </div>
-              <div class="row">
-                <button id="speedBtn" class="btn secondary small" onclick="runSpeedTest()">Run 5s Test</button>
-                <a href="/api/diagnostics/bundle" class="btn small">Download Diagnostics (.zip)</a>
-                <a href="/api/diagnostics" class="btn secondary small">JSON</a>
+
+              <div class="spd-grid">
+                <div class="spd-metric">
+                  <div class="spd-lbl">Average Speed</div>
+                  <div id="spdAvg" class="spd-val">—</div>
+                  <div id="spdAvgMB" class="spd-sub">MB/s</div>
+                </div>
+                <div class="spd-metric">
+                  <div class="spd-lbl">Peak Speed</div>
+                  <div id="spdPeak" class="spd-val">—</div>
+                  <div id="spdPeakMB" class="spd-sub">Highest burst</div>
+                </div>
+                <div class="spd-metric">
+                  <div class="spd-lbl">Latency (Ping)</div>
+                  <div id="spdPing" class="spd-val">—</div>
+                  <div id="spdJitter" class="spd-sub">Round-trip</div>
+                </div>
+                <div class="spd-metric">
+                  <div class="spd-lbl">Transferred</div>
+                  <div id="spdBytes" class="spd-val">—</div>
+                  <div id="spdElapsed" class="spd-sub">5.0s window</div>
+                </div>
               </div>
+
+              <div id="spdSpark" class="spd-spark" aria-label="Live throughput graph"></div>
+              <div id="spdEst" class="sub" style="margin:0">Run the test while parked in your garage to estimate how fast Sentry clips and drives will back up.</div>
             </div>
 
             <div class="card">
@@ -1587,31 +1928,63 @@
         else if (s.paused) dot.classList.add("paused");
         else if (s.last_error) dot.classList.add("error");
 
-        document.getElementById("sidePhase").textContent = s.phase;
-        document.getElementById("sideTemp").textContent = s.telemetry?.cpu_temp_c ? s.telemetry.cpu_temp_c.toFixed(0) + "°C" : "";
+        document.getElementById("sidePhase").textContent = fmtPhaseLabel(s.phase);
+        const sideCpu = s.telemetry?.cpu_usage_pct != null ? `CPU ${Math.round(s.telemetry.cpu_usage_pct)}%` : "";
+        const sideTemp = s.telemetry?.cpu_temp_c ? `${s.telemetry.cpu_temp_c.toFixed(0)}°C` : "";
+        document.getElementById("sideTemp").textContent = [sideCpu, sideTemp].filter(Boolean).join(" · ");
         document.getElementById("sideWifi").textContent = s.wifi.connected ? `${s.wifi.ssid} · ${s.wifi.ip}` : "Offline";
 
-        document.getElementById("phasePill").textContent = s.phase;
-        document.getElementById("gadgetPill").textContent = s.gadget_attached ? "USB Attached" : "USB Detached";
-        document.getElementById("gadgetPill").className = "pill " + (s.gadget_attached ? "ok" : "warn");
-        document.getElementById("mountPill").textContent = s.image_mounted ? "Mounted" : (s.snapshot_mode ? "Live Snapshot" : "Idle");
-        document.getElementById("udcPill").textContent = "Link: " + (s.telemetry?.udc_state || "—");
-        document.getElementById("pauseBtn").textContent = s.paused ? "Resume Auto-Sync" : "Pause Auto-Sync";
-
-        // Hardware power/cable & SD health telemetry
+        // Unified System Status Widget
         const tel = s.telemetry || {}, hlth = s.health || {};
         const warns = tel.health_warnings || [];
+
+        document.getElementById("phasePill").textContent = fmtPhaseLabel(s.phase);
+        document.getElementById("phaseSub").textContent = s.paused ? "Auto-sync paused" : (s.wifi.connected ? "Ready on home Wi-Fi" : "Recording offline");
+        const phIco = document.getElementById("swPhaseIco");
+        phIco.className = "sw-ico " + (["SYNCING","SYNCING_MEDIA","MOUNTING","DETACHING","PRUNING","REATTACHING"].includes(s.phase) ? "accent" : s.paused ? "warn" : s.last_error ? "danger" : "rec");
+
+        document.getElementById("gadgetPill").textContent = s.gadget_attached ? "Attached" : "Detached";
+        document.getElementById("udcPill").textContent = "Link: " + (tel.udc_state || "—");
+        document.getElementById("swUsbIco").className = "sw-ico " + (s.gadget_attached ? "ok" : "warn");
+
+        document.getElementById("mountPill").textContent = s.image_mounted ? "Mounted RW" : (s.snapshot_mode ? "Live Snapshot" : "Idle");
+        document.getElementById("mountSub").textContent = s.snapshot_mode ? "Zero-downtime XFS" : (s.image_mounted ? "Exclusive mount" : "Standby");
+        document.getElementById("swSnapIco").className = "sw-ico " + (s.snapshot_mode ? "accent" : s.image_mounted ? "warn" : "ok");
+
+        document.getElementById("pauseBtn").textContent = s.paused ? "Resume Auto-Sync" : "Pause Auto-Sync";
+
         const powerPill = document.getElementById("powerPill");
+        const powerSub = document.getElementById("powerSub");
+        const pwrIco = document.getElementById("swPwrIco");
         if (tel.under_voltage_now || tel.under_voltage_occurred) {
           powerPill.textContent = tel.under_voltage_now ? "Under-Voltage!" : "Power Dip Seen";
-          powerPill.className = "pill danger";
+          pwrIco.className = "sw-ico danger";
         } else if (tel.throttled_now || tel.soft_temp_limit_now) {
           powerPill.textContent = "Thermal Throttle";
-          powerPill.className = "pill warn";
+          pwrIco.className = "sw-ico warn";
         } else {
-          powerPill.textContent = "Power: OK";
-          powerPill.className = "pill ok";
+          powerPill.textContent = "5V Stable";
+          pwrIco.className = "sw-ico ok";
         }
+        powerSub.textContent = tel.cpu_temp_c ? `${tel.cpu_temp_c.toFixed(1)}°C · ${tel.throttle_hex || "0x0"}` : (tel.throttle_hex || "0x0");
+
+        // CPU & RAM Dashboard Cards
+        const cpuPctVal = Math.min(100, Math.max(0, tel.cpu_usage_pct || 0));
+        document.getElementById("cpuPct").textContent = cpuPctVal.toFixed(1) + "%";
+        document.getElementById("cpuTempPill").textContent = tel.cpu_temp_c ? `${tel.cpu_temp_c.toFixed(1)}°C` : "—";
+        const cpuBar = document.getElementById("cpuBar");
+        cpuBar.className = "bar" + (cpuPctVal >= 85 ? " danger" : cpuPctVal >= 65 ? " warn" : "");
+        cpuBar.firstElementChild.style.width = cpuPctVal + "%";
+        document.getElementById("cpuSub").textContent = tel.throttled_now ? "Thermal throttling active" : (tel.cpu_temp_c >= 70 ? "Warm glovebox temp" : "Normal load");
+
+        const ramPctVal = Math.min(100, Math.max(0, tel.ram_used_pct || 0));
+        document.getElementById("ramPct").textContent = tel.ram_total_mb ? (ramPctVal.toFixed(1) + "%") : "—";
+        const ramBar = document.getElementById("ramBar");
+        ramBar.className = "bar" + (ramPctVal >= 88 ? " danger" : ramPctVal >= 75 ? " warn" : "");
+        ramBar.firstElementChild.style.width = ramPctVal + "%";
+        document.getElementById("ramSub").textContent = tel.ram_total_mb ? `${Math.round(tel.ram_used_mb)} / ${Math.round(tel.ram_total_mb)} MB` : "Linux /proc/meminfo";
+        document.getElementById("heapSub").textContent = tel.go_heap_mb ? `App ${tel.go_heap_mb.toFixed(1)} MB` : "";
+
         const alertCard = document.getElementById("healthAlertCard");
         if (warns.length > 0) {
           alertCard.style.display = "block";
@@ -1627,7 +2000,7 @@
           document.getElementById("diagPowerVal").textContent = tel.under_voltage_now ? "Under-Voltage" : (tel.under_voltage_occurred ? "Dip Seen" : "Stable 5V");
           document.getElementById("diagPowerSub").textContent = "Throttle mask: " + (tel.throttle_hex || "0x0");
           document.getElementById("diagTempVal").textContent = tel.cpu_temp_c ? tel.cpu_temp_c.toFixed(1) + "°C" : "—";
-          document.getElementById("diagTempSub").textContent = tel.throttled_now ? "Throttling active!" : (tel.throttled_occurred ? "Throttled earlier" : "Normal range");
+          document.getElementById("diagTempSub").textContent = `CPU ${cpuPctVal.toFixed(0)}% · RAM ${Math.round(tel.ram_used_mb || 0)}/${Math.round(tel.ram_total_mb || 0)} MB`;
           document.getElementById("diagLifeVal").textContent = fmtBytes(hlth.total_bytes_uploaded || 0);
           document.getElementById("diagLifeSub").textContent = `${hlth.total_sync_runs || 0} sync runs · ${hlth.total_events_synced || 0} clips`;
           document.getElementById("diagFsckVal").textContent = String(hlth.fsck_repairs_count || 0);
@@ -1699,11 +2072,219 @@
       catch (e) { showToast(e.message, true); }
     }
 
-    // ─── YouTube Music Studio ───
+    function fmtPhaseLabel(p) {
+      const m = { RECORDING: "Recording", WAITING_IDLE: "Waiting Idle", DETACHING: "Detaching USB", MOUNTING: "Mounting", SYNCING: "Syncing Clips", SYNCING_MEDIA: "Syncing Media", PRUNING: "Pruning", REATTACHING: "Reattaching", PAUSED: "Paused", ERROR: "Error" };
+      return m[p] || p || "Idle";
+    }
+
+    // ─── YouTube Music Studio (Spotify / YT Music Search & Selection UI) ───
     let ytPlaylists = [], ytGrabPaused = false, activePlaylistId = null, lastYTSearchResults = [];
+    let msCategory = "all", msDebounceTimer = null, msKbIndex = -1, msSearchSeq = 0;
+    const MS_MOODS = [
+      { label: "Night Drive", sub: "Synth & chill", q: "Night drive synthwave playlist", bg: "linear-gradient(135deg,#312e81,#1e1b4b)", glyph: "🌙" },
+      { label: "Chill Lo-Fi", sub: "Smooth beats", q: "Chill lofi hip hop beats", bg: "linear-gradient(135deg,#0f766e,#115e59)", glyph: "☕" },
+      { label: "Road Trip", sub: "Sing-along hits", q: "Best road trip songs playlist", bg: "linear-gradient(135deg,#c2410c,#7c2d12)", glyph: "🛣️" },
+      { label: "Workout", sub: "High energy", q: "High energy workout hits", bg: "linear-gradient(135deg,#be123c,#881337)", glyph: "⚡" },
+      { label: "90s & 2000s", sub: "Throwbacks", q: "90s 2000s classic hits", bg: "linear-gradient(135deg,#6d28d9,#4c1d95)", glyph: "💿" },
+      { label: "Indie & Alt", sub: "Fresh picks", q: "Indie alternative road trip", bg: "linear-gradient(135deg,#1d4ed8,#1e3a8a)", glyph: "🎸" },
+      { label: "Electronic", sub: "Deep & house", q: "Daft Punk electronic house", bg: "linear-gradient(135deg,#047857,#064e3b)", glyph: "🎛️" },
+      { label: "Focus", sub: "Instrumental", q: "Deep focus ambient instrumental", bg: "linear-gradient(135deg,#374151,#1f2937)", glyph: "🎧" }
+    ];
+    const ICON_PLUS = '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+    const ICON_CHECK = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
+    const ICON_PLAY = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+
+    function getRecentSearches() {
+      try { return JSON.parse(localStorage.getItem("sv-yt-recent") || "[]").slice(0, 6); } catch { return []; }
+    }
+    function saveRecentSearch(q) {
+      q = q.trim(); if (!q || /^https?:\/\//i.test(q)) return;
+      const list = [q, ...getRecentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 6);
+      localStorage.setItem("sv-yt-recent", JSON.stringify(list));
+      renderMusicZeroState();
+    }
+    function removeRecentSearch(q, ev) {
+      if (ev) ev.stopPropagation();
+      const list = getRecentSearches().filter(x => x !== q);
+      localStorage.setItem("sv-yt-recent", JSON.stringify(list));
+      renderMusicZeroState();
+    }
+    function clearAllRecentSearches() {
+      localStorage.removeItem("sv-yt-recent");
+      renderMusicZeroState();
+    }
+    function renderMusicZeroState() {
+      const recent = getRecentSearches();
+      const rWrap = document.getElementById("msRecentWrap"), rList = document.getElementById("msRecentList");
+      if (rWrap && rList) {
+        rWrap.style.display = recent.length ? "block" : "none";
+        rList.innerHTML = recent.map(q => `<div class="ms-recent-row" onclick='runQuickMusicSearch(${JSON.stringify(q)})'>
+          <div class="ms-recent-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>${escapeHtml(q)}</span>
+          </div>
+          <button type="button" class="ms-recent-del" title="Remove" onclick='removeRecentSearch(${JSON.stringify(q)}, event)'>&times;</button>
+        </div>`).join("");
+      }
+      const grid = document.getElementById("msMoodGrid");
+      if (grid && !grid.dataset.ready) {
+        grid.dataset.ready = "1";
+        grid.innerHTML = MS_MOODS.map(m => `<button type="button" class="ms-mood-tile" style="background:${m.bg}" onclick='runQuickMusicSearch(${JSON.stringify(m.q)})'>
+          <div class="ms-mood-label">${escapeHtml(m.label)}</div>
+          <div class="ms-mood-sub">${escapeHtml(m.sub)}</div>
+          <div class="ms-mood-art">${m.glyph}</div>
+        </button>`).join("");
+      }
+    }
+    function runQuickMusicSearch(q) {
+      const inp = document.getElementById("ytQuery");
+      inp.value = q;
+      updateMusicClearUI(q);
+      searchYouTube(true);
+    }
+    function updateMusicClearUI(val) {
+      const has = !!val.trim();
+      document.getElementById("ytClearBtn").style.display = has ? "inline-flex" : "none";
+      document.getElementById("ytKbdHint").style.display = has ? "none" : "inline-block";
+    }
+    function onMusicQueryInput(val) {
+      updateMusicClearUI(val);
+      clearTimeout(msDebounceTimer);
+      if (!val.trim()) {
+        document.getElementById("msResultsWrap").style.display = "none";
+        document.getElementById("msZeroState").style.display = "block";
+        lastYTSearchResults = [];
+        msKbIndex = -1;
+        return;
+      }
+      msDebounceTimer = setTimeout(() => searchYouTube(false), 280);
+    }
+    function clearMusicSearch() {
+      const inp = document.getElementById("ytQuery");
+      inp.value = "";
+      updateMusicClearUI("");
+      document.getElementById("msResultsWrap").style.display = "none";
+      document.getElementById("msZeroState").style.display = "block";
+      lastYTSearchResults = [];
+      msKbIndex = -1;
+      inp.focus();
+    }
+    function setMusicCategory(cat, btn) {
+      msCategory = cat;
+      document.querySelectorAll("#msCategoryChips .ms-chip").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      if (document.getElementById("ytQuery").value.trim()) searchYouTube(true);
+    }
+    function onTargetPlaylistChanged(id) {
+      activePlaylistId = id;
+      renderYTPlaylists();
+      if (lastYTSearchResults.length) renderMusicSearchResults(lastYTSearchResults);
+    }
+    function currentPlaylistVideoIDs() {
+      const plId = document.getElementById("ytTargetPlaylist")?.value || activePlaylistId;
+      const pl = ytPlaylists.find(p => p.id === plId);
+      return new Set((pl?.tracks || []).map(t => t.video_id));
+    }
+    function renderMusicSkeletons() {
+      document.getElementById("msZeroState").style.display = "none";
+      document.getElementById("msResultsWrap").style.display = "block";
+      document.getElementById("ytResultsCount").textContent = "Searching YouTube Music...";
+      document.getElementById("ytAddAllBtn").style.display = "none";
+      document.getElementById("ytResults").innerHTML = Array.from({length: 6}).map(() => `
+        <div class="ms-track" style="pointer-events:none">
+          <div class="ms-skel" style="width:48px;height:48px;flex-shrink:0"></div>
+          <div class="ms-tmeta">
+            <div class="ms-skel" style="height:14px;width:54%;margin-bottom:7px"></div>
+            <div class="ms-skel" style="height:11px;width:32%"></div>
+          </div>
+          <div class="ms-skel" style="width:34px;height:12px"></div>
+          <div class="ms-skel" style="width:36px;height:36px;border-radius:9999px"></div>
+        </div>`).join("");
+    }
+    function renderMusicTrackRow(r, i, addedSet) {
+      const isAdded = addedSet.has(r.video_id);
+      return `<div class="ms-track ${i === msKbIndex ? 'kb-active' : ''}" data-ms-idx="${i}">
+        <div class="ms-art-wrap">
+          ${r.thumbnail ? `<img src="${escapeHtml(r.thumbnail)}" alt="" loading="lazy" />` : ''}
+          <div class="ms-art-scrim">${ICON_PLAY}</div>
+        </div>
+        <div class="ms-tmeta">
+          <div class="ms-ttitle ${isAdded ? 'added' : ''}" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
+          <div class="ms-tsub"><span>${escapeHtml(r.artist || "YouTube")}</span></div>
+        </div>
+        <div class="ms-dur">${fmtSec(r.duration_sec)}</div>
+        <button id="ytAdd_${i}" type="button" class="ms-sel-btn ${isAdded ? 'selected' : ''}" title="${isAdded ? 'Added to playlist' : 'Add to playlist'}" onclick="addSearchResult(${i})">${isAdded ? ICON_CHECK : ICON_PLUS}</button>
+      </div>`;
+    }
+    function renderMusicSearchResults(results) {
+      const box = document.getElementById("ytResults");
+      const addedSet = currentPlaylistVideoIDs();
+      document.getElementById("ytAddAllBtn").style.display = results.length > 1 ? "inline-flex" : "none";
+      if (!results.length) {
+        box.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No matching tracks found. Try another song, artist, or paste a YouTube playlist URL.</div>';
+        return;
+      }
+
+      // Update subtle ambient glow hue based on first result title hash
+      const top = results[0];
+      const topAdded = addedSet.has(top.video_id);
+      const topSongs = results.slice(1, 5);
+      const restSongs = results.slice(5);
+
+      if (results.length >= 2) {
+        box.innerHTML = `
+          <div class="ms-split">
+            <div class="ms-top-col">
+              <div class="ms-sec-title">Top result</div>
+              <div class="ms-top-card ${msKbIndex === 0 ? 'kb-active' : ''}" data-ms-idx="0">
+                ${top.thumbnail ? `<img class="ms-top-art" src="${escapeHtml(top.thumbnail)}" alt="" />` : '<div class="ms-top-art"></div>'}
+                <div class="ms-top-title" title="${escapeHtml(top.title)}">${escapeHtml(top.title)}</div>
+                <div class="ms-top-sub"><span class="ms-top-badge">Song</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
+                <div class="ms-top-actions">
+                  <span style="font-size:0.78rem;color:#71717a">Auto-tagged ID3 + 600px art</span>
+                  <button id="ytAdd_0" type="button" class="ms-add-pill ${topAdded ? 'added' : ''}" onclick="addSearchResult(0)">${topAdded ? '✓ Added' : '+ Add'}</button>
+                </div>
+              </div>
+            </div>
+            <div class="ms-songs-col">
+              <div class="ms-sec-title">Songs</div>
+              ${topSongs.map((r, idx) => renderMusicTrackRow(r, idx + 1, addedSet)).join("")}
+            </div>
+          </div>
+          ${restSongs.length ? `<div style="margin-top:20px"><div class="ms-sec-title">More tracks</div>${restSongs.map((r, idx) => renderMusicTrackRow(r, idx + 5, addedSet)).join("")}</div>` : ""}`;
+      } else {
+        box.innerHTML = `<div class="ms-sec-title">Songs</div>${results.map((r, idx) => renderMusicTrackRow(r, idx, addedSet)).join("")}`;
+      }
+    }
+    function onMusicSearchKeydown(e) {
+      if (e.key === "Escape") { clearMusicSearch(); return; }
+      if (!lastYTSearchResults.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        msKbIndex = Math.min(lastYTSearchResults.length - 1, msKbIndex + 1);
+        renderMusicSearchResults(lastYTSearchResults);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        msKbIndex = Math.max(0, msKbIndex - 1);
+        renderMusicSearchResults(lastYTSearchResults);
+      } else if (e.key === "Enter" && msKbIndex >= 0) {
+        e.preventDefault();
+        addSearchResult(msKbIndex);
+      }
+    }
+    document.addEventListener("keydown", e => {
+      if (activeSection !== "media") return;
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if ((e.key === "/" && tag !== "input" && tag !== "textarea") || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+        e.preventDefault();
+        const inp = document.getElementById("ytQuery");
+        if (inp) { inp.focus(); inp.select(); }
+      }
+    });
 
     async function loadYTPlaylists() {
       try {
+        renderMusicZeroState();
         const d = await api("/api/media/yt/playlists");
         ytPlaylists = d.playlists || [];
         ytGrabPaused = !!d.paused;
@@ -1712,8 +2293,9 @@
 
         const sel = document.getElementById("ytTargetPlaylist");
         const prev = sel.value || activePlaylistId;
-        sel.innerHTML = ytPlaylists.map(p => `<option value="${p.id}" ${p.id===prev?'selected':''}>${escapeHtml(p.name)}</option>`).join("") || '<option value="">No playlist</option>';
+        sel.innerHTML = ytPlaylists.map(p => `<option value="${p.id}" ${p.id===prev?'selected':''}>To: ${escapeHtml(p.name)}</option>`).join("") || '<option value="">No playlist</option>';
         renderYTPlaylists();
+        if (lastYTSearchResults.length) renderMusicSearchResults(lastYTSearchResults);
       } catch (e) {}
     }
 
@@ -1723,7 +2305,7 @@
       const tracksBox = document.getElementById("plTracks");
       if (!ytPlaylists.length) {
         tabs.innerHTML = ""; header.innerHTML = "";
-        tracksBox.innerHTML = '<div class="empty-state">Create a car playlist to start grabbing songs from YouTube.</div>';
+        tracksBox.innerHTML = '<div class="empty-state" style="color:#a1a1aa">Create a car playlist to start grabbing songs from YouTube.</div>';
         return;
       }
       tabs.innerHTML = ytPlaylists.map(p => `<button class="pl-pill ${p.id===activePlaylistId?'active':''}" onclick="selectYTPlaylist('${p.id}')">${escapeHtml(p.name)} · ${(p.tracks||[]).length}</button>`).join("");
@@ -1734,38 +2316,36 @@
 
       const tracks = pl.tracks || [];
       if (!tracks.length) {
-        tracksBox.innerHTML = '<div class="empty-state">No songs yet — search YouTube above and tap + Add.</div>';
+        tracksBox.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No songs yet — search above and tap + to add tracks.</div>';
         return;
       }
       tracksBox.innerHTML = tracks.map(tr => {
-        let badge = '<span class="pill warn">Queued</span>', prog = "";
+        let badge = '<span class="pill warn">Queued</span>';
         if (tr.status === "downloading") {
           const pct = Math.round(tr.progress_pct || 0);
           badge = `<span class="pill accent">${pct}%${tr.speed ? " · " + escapeHtml(tr.speed) : ""}</span>`;
-          prog = `<div class="bar" style="width:110px;margin-top:5px"><div style="width:${pct}%"></div></div>`;
-        } else if (tr.status === "ready") badge = '<span class="pill ok">Ready</span>';
-        else if (tr.status === "synced") badge = '<span class="pill ok">In Car</span>';
+        } else if (tr.status === "ready") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">Ready</span>';
+        else if (tr.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (tr.status === "error") badge = `<span class="pill danger" title="${escapeHtml(tr.error||"")}">Failed</span>`;
 
-        return `<div class="list-row">
-          <div class="list-left">
-            ${tr.thumbnail ? `<img class="mini-thumb" src="${escapeHtml(tr.thumbnail)}" alt="" />` : '<div class="mini-thumb">♪</div>'}
-            <div class="meta-col">
-              <div class="meta-title">${escapeHtml(tr.title)}</div>
-              <div class="meta-sub">${escapeHtml(tr.artist || "YouTube")} · ${fmtSec(tr.duration_sec)}${tr.error ? " · " + escapeHtml(tr.error) : ""}</div>
-            </div>
+        return `<div class="ms-track">
+          <div class="ms-art-wrap">
+            ${tr.thumbnail ? `<img src="${escapeHtml(tr.thumbnail)}" alt="" loading="lazy" />` : ''}
           </div>
-          <div class="row" style="gap:4px">
-            <div>${badge}${prog}</div>
-            <button class="icon-btn" title="Edit Song Title & Artist" onclick='openEditTagModal(${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"")})'>${ICON_EDIT}</button>
-            ${tr.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryYTTrack('${pl.id}','${tr.video_id}')">${ICON_RETRY}</button>` : ""}
-            <button class="icon-btn danger" title="Remove" onclick="removeYTTrack('${pl.id}','${tr.video_id}')">${ICON_TRASH}</button>
+          <div class="ms-tmeta">
+            <div class="ms-ttitle" title="${escapeHtml(tr.title)}">${escapeHtml(tr.title)}</div>
+            <div class="ms-tsub"><span>${escapeHtml(tr.artist || "YouTube")}</span>${tr.error ? `<span>•</span><span style="color:#f87171">${escapeHtml(tr.error)}</span>` : ""}</div>
           </div>
+          <div class="ms-dur">${fmtSec(tr.duration_sec)}</div>
+          ${badge}
+          <button class="icon-btn" title="Edit Song Title & Artist" onclick='openEditTagModal(${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"")})'>${ICON_EDIT}</button>
+          ${tr.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryYTTrack('${pl.id}','${tr.video_id}')">${ICON_RETRY}</button>` : ""}
+          <button class="icon-btn danger" title="Remove" onclick="removeYTTrack('${pl.id}','${tr.video_id}')">${ICON_TRASH}</button>
         </div>`;
       }).join("");
     }
 
-    function selectYTPlaylist(id) { activePlaylistId = id; document.getElementById("ytTargetPlaylist").value = id; renderYTPlaylists(); }
+    function selectYTPlaylist(id) { activePlaylistId = id; document.getElementById("ytTargetPlaylist").value = id; renderYTPlaylists(); if (lastYTSearchResults.length) renderMusicSearchResults(lastYTSearchResults); }
     function openNewPlaylistModal() { document.getElementById("pl_name").value = ""; document.getElementById("pl_watch").value = ""; openModal("modal-playlist"); setTimeout(() => document.getElementById("pl_name").focus(), 50); }
     async function createYTPlaylist() {
       const name = document.getElementById("pl_name").value.trim();
@@ -1780,39 +2360,47 @@
       try { await api("/api/media/yt/playlists/" + encodeURIComponent(id), { method: "DELETE" }); activePlaylistId = null; await loadYTPlaylists(); showToast("Playlist deleted"); }
       catch (e) { showToast(e.message, true); }
     }
-    async function searchYouTube() {
-      const q = document.getElementById("ytQuery").value.trim(); if (!q) return;
-      const btn = document.getElementById("ytSearchBtn"), box = document.getElementById("ytResults");
-      btn.disabled = true; btn.textContent = "Searching...";
-      box.innerHTML = '<div class="sub">Searching YouTube...</div>';
+    async function searchYouTube(recordHistory) {
+      const rawQ = document.getElementById("ytQuery").value.trim();
+      if (!rawQ) return;
+      const isUrl = /^https?:\/\//i.test(rawQ);
+      let q = rawQ;
+      if (!isUrl && msCategory !== "all") {
+        const hint = { songs: "official audio", artists: "artist top songs", albums: "full album", playlists: "playlist" }[msCategory];
+        if (hint && !rawQ.toLowerCase().includes(hint.split(" ")[0])) q = rawQ + " " + hint;
+      }
+      if (recordHistory) saveRecentSearch(rawQ);
+
+      const seq = ++msSearchSeq;
+      msKbIndex = -1;
+      renderMusicSkeletons();
       try {
-        const isUrl = /^https?:\/\//i.test(q);
-        const data = await api("/api/media/yt/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ query: q, limit: isUrl ? 200 : 10 }) });
+        const data = await api("/api/media/yt/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ query: q, limit: isUrl ? 200 : 12 }) });
+        if (seq !== msSearchSeq) return;
         lastYTSearchResults = data.results || [];
-        document.getElementById("ytResultsBar").style.display = lastYTSearchResults.length ? "flex" : "none";
-        document.getElementById("ytResultsCount").textContent = data.mock_fallback ? `Demo preview (${lastYTSearchResults.length}) · install yt-dlp on this PC for live results` : `${lastYTSearchResults.length} results`;
-        box.innerHTML = lastYTSearchResults.length ? lastYTSearchResults.map((r, i) => `
-          <div class="song-card">
-            ${r.thumbnail ? `<img class="song-thumb" src="${escapeHtml(r.thumbnail)}" alt="" />` : '<div class="song-thumb"></div>'}
-            <div class="meta-col">
-              <div class="meta-title" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-              <div class="meta-sub">${escapeHtml(r.artist)} · ${fmtSec(r.duration_sec)}</div>
-            </div>
-            <button id="ytAdd_${i}" class="btn secondary small" onclick="addSearchResult(${i})">+ Add</button>
-          </div>`).join("") : '<div class="empty-state">No matches found.</div>';
-      } catch (e) { box.innerHTML = `<div class="sub" style="color:#d65c7a">${escapeHtml(e.message)}</div>`; }
-      finally { btn.disabled = false; btn.textContent = "Search"; }
+        document.getElementById("ytResultsCount").textContent = data.mock_fallback
+          ? `Demo results (${lastYTSearchResults.length}) · update yt-dlp in Settings for live YouTube search`
+          : `${lastYTSearchResults.length} results for "${rawQ}"`;
+        renderMusicSearchResults(lastYTSearchResults);
+      } catch (e) {
+        if (seq !== msSearchSeq) return;
+        document.getElementById("ytResults").innerHTML = `<div class="sub" style="color:#f87171">${escapeHtml(e.message)}</div>`;
+      }
     }
     async function addSearchResult(i) {
       const item = lastYTSearchResults[i], plId = document.getElementById("ytTargetPlaylist").value || activePlaylistId;
       if (!item || !plId) return showToast("Create a playlist first", true);
+      // Immediate optimistic UI feedback
+      const b = document.getElementById("ytAdd_" + i);
+      if (b) {
+        if (b.classList.contains("ms-add-pill")) { b.textContent = "✓ Added"; b.classList.add("added"); }
+        else { b.innerHTML = ICON_CHECK; b.classList.add("selected"); }
+      }
       try {
         const res = await api(`/api/media/yt/playlists/${encodeURIComponent(plId)}/tracks`, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ tracks: [item] }) });
-        const b = document.getElementById("ytAdd_" + i);
-        if (b) { b.textContent = "✓ Added"; b.disabled = true; }
         activePlaylistId = plId; await loadYTPlaylists();
         showToast(res.added ? `Auto-grabbing "${item.title}"` : "Already in playlist");
-      } catch (e) { showToast(e.message, true); }
+      } catch (e) { showToast(e.message, true); renderMusicSearchResults(lastYTSearchResults); }
     }
     async function addAllSearchResults() {
       const plId = document.getElementById("ytTargetPlaylist").value || activePlaylistId;
@@ -2420,18 +3008,87 @@
     }
     async function runSpeedTest() {
       const btn = document.getElementById("speedBtn"), out = document.getElementById("speedOut");
-      btn.disabled = true; out.textContent = "Measuring throughput...";
-      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 5000), t0 = performance.now();
-      let bytes = 0;
+      const grade = document.getElementById("speedGrade"), spark = document.getElementById("spdSpark"), est = document.getElementById("spdEst");
+      btn.disabled = true; btn.textContent = "Testing..."; grade.style.display = "none";
+      out.textContent = "Measuring round-trip ping latency...";
+      spark.innerHTML = "";
+
+      // 1. Measure 3 round-trip pings for latency & jitter
+      const pings = [];
+      for (let i = 0; i < 3; i++) {
+        const pt0 = performance.now();
+        try { await fetch("/api/speedtest?ping=1", { cache: "no-store" }); pings.push(performance.now() - pt0); } catch {}
+      }
+      if (pings.length) {
+        const avgPing = pings.reduce((a, b) => a + b, 0) / pings.length;
+        const maxDev = Math.max(...pings.map(p => Math.abs(p - avgPing)));
+        document.getElementById("spdPing").textContent = avgPing.toFixed(1) + " ms";
+        document.getElementById("spdJitter").textContent = `Jitter ±${maxDev.toFixed(1)} ms`;
+      }
+
+      // 2. Stream throughput for 5s with 250ms sparkline samples
+      out.textContent = "Streaming throughput test (5 seconds)...";
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 5000);
+      const t0 = performance.now();
+      let bytes = 0, lastSampleTime = t0, lastSampleBytes = 0, peakMbps = 0;
+      const samples = [];
+
+      const renderSpark = () => {
+        const maxV = Math.max(peakMbps, 1);
+        spark.innerHTML = samples.slice(-24).map(v => `<div style="height:${Math.max(8, Math.round((v / maxV) * 100))}%" title="${v.toFixed(1)} Mbps"></div>`).join("");
+      };
+
+      const updateMetrics = (elSec) => {
+        if (elSec <= 0.05) return;
+        const avgMBs = bytes / (elSec * 1048576);
+        const avgMbps = (bytes * 8) / (elSec * 1e6);
+        if (avgMbps > peakMbps) peakMbps = avgMbps;
+        document.getElementById("spdAvg").textContent = avgMbps.toFixed(1) + " Mbps";
+        document.getElementById("spdAvgMB").textContent = avgMBs.toFixed(2) + " MB/s";
+        document.getElementById("spdPeak").textContent = peakMbps.toFixed(1) + " Mbps";
+        document.getElementById("spdPeakMB").textContent = (peakMbps / 8).toFixed(2) + " MB/s burst";
+        document.getElementById("spdBytes").textContent = fmtBytes(bytes);
+        document.getElementById("spdElapsed").textContent = elSec.toFixed(1) + "s elapsed";
+      };
+
       try {
-        const res = await fetch("/api/speedtest", { signal: ctrl.signal }), r = res.body.getReader();
+        const res = await fetch("/api/speedtest", { signal: ctrl.signal, cache: "no-store" }), r = res.body.getReader();
         while (true) {
-          const { done, value } = await r.read(); if (done) break; bytes += value.byteLength;
-          const el = (performance.now() - t0) / 1000;
-          if (el > 0.2) out.textContent = `${(bytes/(el*1048576)).toFixed(2)} MB/s (${((bytes*8)/(el*1e6)).toFixed(1)} Mbps) · ${fmtBytes(bytes)}`;
+          const { done, value } = await r.read(); if (done) break;
+          bytes += value.byteLength;
+          const now = performance.now();
+          const dt = (now - lastSampleTime) / 1000;
+          if (dt >= 0.22) {
+            const instMbps = ((bytes - lastSampleBytes) * 8) / (dt * 1e6);
+            if (instMbps > peakMbps) peakMbps = instMbps;
+            samples.push(instMbps);
+            lastSampleTime = now; lastSampleBytes = bytes;
+            updateMetrics((now - t0) / 1000);
+            renderSpark();
+          }
         }
       } catch (e) { if (e.name !== "AbortError") out.textContent = e.message; }
-      finally { clearTimeout(timer); btn.disabled = false; }
+      finally {
+        clearTimeout(timer);
+        const totalSec = Math.max(0.1, (performance.now() - t0) / 1000);
+        updateMetrics(totalSec);
+        renderSpark();
+        const avgMBs = bytes / (totalSec * 1048576);
+        const avgMbps = (bytes * 8) / (totalSec * 1e6);
+        if (bytes > 0) {
+          const fmtDur = sec => sec < 60 ? `~${Math.max(1, Math.round(sec))}s` : `~${(sec / 60).toFixed(1)} min`;
+          const t500 = 500 / Math.max(0.05, avgMBs);
+          const t1500 = 1536 / Math.max(0.05, avgMBs);
+          est.innerHTML = `Estimated TeslaCam backup time: <strong>10 Sentry clips (500 MB)</strong> in <strong>${fmtDur(t500)}</strong> · <strong>1 hr drive (1.5 GB)</strong> in <strong>${fmtDur(t1500)}</strong>.`;
+          grade.style.display = "inline-flex";
+          if (avgMbps >= 40) { grade.textContent = "Excellent Wi-Fi"; grade.className = "pill ok"; }
+          else if (avgMbps >= 15) { grade.textContent = "Good Wi-Fi"; grade.className = "pill ok"; }
+          else if (avgMbps >= 5) { grade.textContent = "Fair Wi-Fi"; grade.className = "pill warn"; }
+          else { grade.textContent = "Weak Signal"; grade.className = "pill danger"; }
+          out.textContent = `Completed in ${totalSec.toFixed(1)}s · ${fmtBytes(bytes)} transferred at ${avgMbps.toFixed(1)} Mbps avg`;
+        }
+        btn.disabled = false; btn.textContent = "Run 5s Test";
+      }
     }
     async function startSetupHotspot() {
       if (!confirm("Start SentryVault-Setup Wi-Fi hotspot?")) return;

@@ -419,6 +419,11 @@ func (s *Server) handleToggleGadget(w http.ResponseWriter, r *http.Request) {
 // handleSpeedTest streams a pre-generated 1 MiB incompressible random buffer repeatedly
 // so users can benchmark garage Wi-Fi throughput with minimal CPU overhead on Pi Zero 2 W.
 func (s *Server) handleSpeedTest(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("ping") == "1" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	s.randOnce.Do(func() {
 		s.randChunk = make([]byte, 1024*1024)
 		_, _ = rand.Read(s.randChunk)

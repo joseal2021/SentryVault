@@ -8,11 +8,17 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Telemetry struct {
 	CPUTempC              float64  `json:"cpu_temp_c"`
+	CPUUsagePct           float64  `json:"cpu_usage_pct"`
+	RAMUsedMB             float64  `json:"ram_used_mb"`
+	RAMTotalMB            float64  `json:"ram_total_mb"`
+	RAMUsedPct            float64  `json:"ram_used_pct"`
+	GoHeapMB              float64  `json:"go_heap_mb"`
 	UDCState              string   `json:"udc_state"` // "configured", "not attached", "suspended", "mock"
 	ThrottleHex           string   `json:"throttle_hex,omitempty"`
 	UnderVoltageNow       bool     `json:"under_voltage_now"`
@@ -23,6 +29,13 @@ type Telemetry struct {
 	SoftTempLimitOccurred bool     `json:"soft_temp_limit_occurred"`
 	HealthWarnings        []string `json:"health_warnings,omitempty"`
 }
+
+var (
+	cpuMu        sync.Mutex
+	prevCPUTotal uint64
+	prevCPUIdle  uint64
+	lastCPUPct   float64
+)
 
 type LEDPattern string
 
@@ -63,19 +76,38 @@ func ApplyPiZero2WTuning(ctx context.Context) []string {
 	return notes
 }
 
-// ReadTelemetry reads live Pi CPU temperature, USB Device Controller enumeration state,
-// and Raspberry Pi firmware power/thermal throttling flags (detects bad Tesla USB cables!).
+// ReadTelemetry reads live Pi CPU temperature, CPU/RAM utilization, USB Device Controller
+// enumeration state, and Raspberry Pi firmware power/thermal throttling flags.
 func ReadTelemetry(mockMode bool) Telemetry {
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	heapMB := float64(mem.Alloc) / (1024 * 1024)
+
 	if mockMode || runtime.GOOS != "linux" {
+		// Realistic Pi Zero 2 W (512 MB RAM) baseline + live Go heap for mock testing
+		usedMB := 118.0 + heapMB
+		const totalMB = 512.0
 		return Telemetry{
 			CPUTempC:    44.5,
+			CPUUsagePct: 11.4,
+			RAMUsedMB:   usedMB,
+			RAMTotalMB:  totalMB,
+			RAMUsedPct:  (usedMB / totalMB) * 100.0,
+			GoHeapMB:    heapMB,
 			UDCState:    "configured",
 			ThrottleHex: "0x0",
 		}
 	}
+
+	ramUsed, ramTotal, ramPct := readMemInfoMB()
 	t := Telemetry{
-		CPUTempC: readCPUTempC(),
-		UDCState: readUDCState(),
+		CPUTempC:    readCPUTempC(),
+		CPUUsagePct: readCPUUsagePct(),
+		RAMUsedMB:   ramUsed,
+		RAMTotalMB:  ramTotal,
+		RAMUsedPct:  ramPct,
+		GoHeapMB:    heapMB,
+		UDCState:    readUDCState(),
 	}
 	if mask, ok := readThrottleMask(); ok {
 		DecodeThrottleFlags(mask, &t)
@@ -84,6 +116,111 @@ func ReadTelemetry(mockMode bool) Telemetry {
 		t.HealthWarnings = append(t.HealthWarnings, "High glovebox CPU temperature ("+strconv.FormatFloat(t.CPUTempC, 'f', 1, 64)+"°C)")
 	}
 	return t
+}
+
+// ParseProcStatCPU parses the first aggregate "cpu ..." line from /proc/stat into (total, idle).
+func ParseProcStatCPU(raw string) (uint64, uint64, bool) {
+	for _, line := range strings.Split(raw, "\n") {
+		if strings.HasPrefix(line, "cpu ") {
+			fields := strings.Fields(line)
+			if len(fields) < 5 {
+				return 0, 0, false
+			}
+			var total, idle uint64
+			for i := 1; i < len(fields); i++ {
+				v, err := strconv.ParseUint(fields[i], 10, 64)
+				if err != nil {
+					continue
+				}
+				total += v
+				if i == 4 || i == 5 { // idle + iowait
+					idle += v
+				}
+			}
+			return total, idle, total > 0
+		}
+	}
+	return 0, 0, false
+}
+
+func readCPUUsagePct() float64 {
+	raw, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0
+	}
+	total, idle, ok := ParseProcStatCPU(string(raw))
+	if !ok {
+		return 0
+	}
+	cpuMu.Lock()
+	defer cpuMu.Unlock()
+	if prevCPUTotal > 0 && total > prevCPUTotal {
+		dTotal := float64(total - prevCPUTotal)
+		dIdle := float64(0)
+		if idle >= prevCPUIdle {
+			dIdle = float64(idle - prevCPUIdle)
+		}
+		pct := ((dTotal - dIdle) / dTotal) * 100.0
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+		lastCPUPct = pct
+	}
+	prevCPUTotal = total
+	prevCPUIdle = idle
+	return lastCPUPct
+}
+
+// ParseProcMemInfoMB parses /proc/meminfo into (usedMB, totalMB, usedPercent).
+func ParseProcMemInfoMB(raw string) (float64, float64, float64) {
+	var totalKB, availKB, freeKB, buffersKB, cachedKB uint64
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		val, err := strconv.ParseUint(fields[1], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch strings.TrimSuffix(fields[0], ":") {
+		case "MemTotal":
+			totalKB = val
+		case "MemAvailable":
+			availKB = val
+		case "MemFree":
+			freeKB = val
+		case "Buffers":
+			buffersKB = val
+		case "Cached":
+			cachedKB = val
+		}
+	}
+	if totalKB == 0 {
+		return 0, 0, 0
+	}
+	if availKB == 0 {
+		availKB = freeKB + buffersKB + cachedKB
+	}
+	if availKB > totalKB {
+		availKB = totalKB
+	}
+	usedKB := totalKB - availKB
+	totalMB := float64(totalKB) / 1024.0
+	usedMB := float64(usedKB) / 1024.0
+	pct := (float64(usedKB) / float64(totalKB)) * 100.0
+	return usedMB, totalMB, pct
+}
+
+func readMemInfoMB() (float64, float64, float64) {
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, 0, 0
+	}
+	return ParseProcMemInfoMB(string(raw))
 }
 
 // ParseThrottledMask parses either sysfs hex ("50005", "0x50005") or vcgencmd output ("throttled=0x50005").
