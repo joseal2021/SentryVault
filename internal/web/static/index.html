@@ -2,7 +2,13 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta id="metaThemeColor" name="theme-color" content="#171721" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="SentryVault" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23171721'/%3E%3Ccircle cx='64' cy='64' r='42' fill='none' stroke='%239A9CA8' stroke-width='10'/%3E%3Ccircle cx='64' cy='64' r='26' fill='%23FF3B30'/%3E%3C/svg%3E" />
   <title>SentryVault — TeslaCam &amp; Media</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%238E8E93' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='15.5' fill='%23FF3B30'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -127,7 +133,7 @@
       --modal-bg: #1e1e2b;
     }
 
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { height: 100%; margin: 0; }
     body {
       font-family: var(--font-sans);
@@ -138,6 +144,8 @@
       color: var(--text);
       -webkit-font-smoothing: antialiased;
       transition: background 0.2s, color 0.2s;
+      touch-action: manipulation;
+      overflow-x: hidden;
     }
 
     /* ─── Mercury App Shell (Fixed Night Sidebar + Fluid Workspace) ─── */
@@ -820,21 +828,140 @@
       padding: 36px 20px; text-align: center; color: var(--muted); font-size: 0.88rem;
     }
 
-    /* ─── Responsive Mobile Shell (< 860px) ─── */
+    .mob-top-status { display: none; font-size: 0.74rem; color: var(--fog); margin-left: auto; margin-right: 4px; white-space: nowrap; }
+
+    /* ─── Phone-First Responsive Shell (<= 860px) ─── */
     @media (max-width: 860px) {
-      .shell { flex-direction: column; }
+      .shell { flex-direction: column; min-height: 100dvh; }
+
+      /* Compact Sticky Top App Bar (no backdrop-filter here so fixed bottom nav anchors to viewport!) */
       .sidebar {
         position: sticky; top: 0; width: 100%; height: auto;
-        padding: 12px 14px; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-        border-right: none; border-bottom: 1px solid rgba(112, 112, 125, 0.2);
+        padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+        flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
+        border-right: none; border-bottom: 1px solid rgba(112, 112, 125, 0.22);
+        background: var(--night);
       }
-      .brand { padding: 0; }
-      .nav-group { flex-direction: row; flex: unset; flex-wrap: wrap; gap: 4px; }
-      .nav-btn { width: auto; height: 34px; padding: 0 12px; font-size: 0.84rem; }
-      .nav-btn.active::before { display: none; }
-      .sidebar-foot { flex-direction: row; padding: 0; border: none; }
+      .brand { padding: 0; font-size: 1rem; gap: 9px; min-width: 0; }
+      .brand #deviceTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 145px; }
+      .mob-top-status { display: inline-flex; align-items: center; gap: 6px; }
+      .sidebar-foot { flex-direction: row; align-items: center; padding: 0; border: none; gap: 6px; flex-shrink: 0; }
       .mini-status { display: none; }
-      .workspace { margin-left: 0; padding: 22px 16px 48px; }
+      .theme-btn { width: 38px; height: 38px; padding: 0; border-radius: 9999px; }
+      .theme-btn span { display: none; }
+
+      /* Native Fixed Bottom Tab Bar (Thumb Zone) */
+      .nav-group {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+        flex-direction: row; flex: unset; gap: 0;
+        background: rgba(23, 23, 33, 0.94);
+        backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+        border-top: 1px solid rgba(112, 112, 125, 0.24);
+        padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+        justify-content: space-around;
+      }
+      .nav-btn {
+        flex: 1; flex-direction: column; justify-content: center; align-items: center;
+        gap: 3px; height: 52px; padding: 4px 2px; border-radius: 12px;
+        font-size: 11px; font-weight: 500; text-align: center;
+      }
+      .nav-btn svg { width: 21px; height: 21px; }
+      .nav-btn.active { background: rgba(82, 102, 235, 0.22); color: #ffffff; }
+      .nav-btn.active::before { display: none; }
+
+      /* Workspace Spacing Clear of Bottom Nav */
+      .workspace { margin-left: 0; padding: 16px 14px calc(86px + env(safe-area-inset-bottom)); }
+      .page-header { margin-bottom: 16px; gap: 12px; align-items: stretch; }
+      .page-header > .row:last-child { width: 100%; }
+      .page-header > .row:last-child > .btn { flex: 1; min-height: 42px; padding: 0 12px; font-size: 0.84rem; }
+      .page-title { font-size: 23px; }
+
+      /* Horizontal Swipeable Sub-Tabs */
+      .seg-bar {
+        display: flex; flex-wrap: nowrap; overflow-x: auto; width: 100%;
+        scrollbar-width: none; -ms-overflow-style: none;
+        margin-bottom: 16px;
+      }
+      .seg-bar::-webkit-scrollbar { display: none; }
+      .seg-btn { flex-shrink: 0; height: 38px; padding: 0 15px; font-size: 0.85rem; }
+
+      /* Compact 2x2 Grids for Phone Glanceability */
+      .status-widget { grid-template-columns: repeat(2, 1fr); padding: 10px; gap: 8px; }
+      .sw-item { padding: 8px; gap: 9px; }
+      .sw-ico { width: 30px; height: 30px; border-radius: 8px; }
+      .sw-ico svg { width: 16px; height: 16px; }
+      .sw-val { font-size: 0.84rem; }
+
+      .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .stat-card { padding: 14px 14px; }
+      .stat-val { font-size: 22px; }
+      .stat-val.sm { font-size: 16px; }
+
+      .spd-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+      .spd-metric { padding: 10px 12px; }
+      .spd-metric .spd-val { font-size: 17px; }
+
+      .card { padding: 16px 16px; margin-bottom: 14px; }
+      .card.tight { padding: 14px 14px; }
+      .form-grid { grid-template-columns: 1fr; gap: 12px; }
+
+      /* Prevent iOS Safari Auto-Zoom & Ensure 44px Touch Targets */
+      input, select, textarea { font-size: 16px; min-height: 44px; padding: 10px 12px; }
+      .btn { min-height: 42px; }
+      .btn.small { min-height: 38px; padding: 0 14px; font-size: 0.84rem; }
+      .icon-btn { width: 38px; height: 38px; }
+      .ms-kbd { display: none; }
+      .ms-sticky { padding: 14px 14px 12px; }
+      .ms-body { padding: 14px 14px 4px; }
+      .ms-pl-card { padding: 16px 14px; }
+      .ms-track { padding: 8px 6px; gap: 10px; }
+      .ms-sel-btn { width: 40px; height: 40px; }
+
+      .book-shelf { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .toast { left: 14px; right: 14px; bottom: calc(74px + env(safe-area-inset-bottom)); max-width: none; text-align: center; }
+    }
+
+    /* ─── Phone Bottom-Sheet Modals & Card-Style Tables (<= 680px) ─── */
+    @media (max-width: 680px) {
+      .modal-backdrop { align-items: flex-end; padding: 0; }
+      .modal {
+        max-width: 100% !important; max-height: 88dvh;
+        border-radius: 20px 20px 0 0;
+        padding: 14px 18px calc(22px + env(safe-area-inset-bottom));
+        animation: sheetUp 0.18s ease;
+      }
+      .modal::before {
+        content: ""; display: block; width: 40px; height: 4px; border-radius: 9999px;
+        background: var(--divider); margin: 0 auto 14px;
+      }
+      @keyframes sheetUp { from { transform: translateY(36px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+      .modal-foot { flex-direction: row; }
+      .modal-foot .btn { flex: 1; }
+
+      #viewerMetaBar { flex-direction: column; align-items: stretch; }
+      #viewerMetaBar .row:last-child { width: 100%; }
+      #viewerMetaBar .row:last-child > * { flex: 1; justify-content: center; }
+
+      /* Zero Horizontal Scroll: Convert Data Tables to Mobile Cards */
+      table.mobile-cards thead { display: none; }
+      table.mobile-cards, table.mobile-cards tbody, table.mobile-cards tr, table.mobile-cards td { display: block; width: 100%; }
+      table.mobile-cards tr {
+        background: var(--sub-bg); border-radius: var(--r-sm);
+        padding: 10px 12px; margin-bottom: 10px;
+      }
+      table.mobile-cards tr:last-child { margin-bottom: 0; }
+      table.mobile-cards td {
+        display: flex; justify-content: space-between; align-items: center; gap: 10px;
+        padding: 5px 0; border-bottom: 1px solid var(--divider); text-align: right;
+      }
+      table.mobile-cards td:last-child { border-bottom: none; }
+      table.mobile-cards td::before {
+        content: attr(data-label); font-size: 11px; font-weight: 500;
+        text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+        text-align: left; flex-shrink: 0;
+      }
+      table.mobile-cards td[colspan] { display: block; text-align: center; }
+      table.mobile-cards td[colspan]::before { display: none; }
     }
   </style>
 </head>
@@ -851,23 +978,24 @@
         </span>
         <span id="deviceTitle">SentryVault</span>
       </div>
+      <div id="mobTopStatus" class="mob-top-status"></div>
 
-      <nav class="nav-group">
+      <nav class="nav-group" aria-label="Primary Navigation">
         <button class="nav-btn active" data-sec="dashboard">
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          Dashboard
+          <span>Dashboard</span>
         </button>
         <button class="nav-btn" data-sec="dashcam">
           <svg viewBox="0 0 64 64"><rect x="7" y="14" width="50" height="36" rx="3" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="currentColor" stroke="none"/></svg>
-          Dashcam
+          <span>Dashcam</span>
         </button>
         <button class="nav-btn" data-sec="media">
           <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-          Music &amp; Books
+          <span>Media</span>
         </button>
         <button class="nav-btn" data-sec="settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          Settings
+          <span>Settings</span>
         </button>
       </nav>
 
@@ -1024,7 +1152,7 @@
               <span id="dataSub" class="sub" style="margin:0"></span>
             </div>
             <div style="overflow-x:auto">
-              <table>
+              <table class="mobile-cards">
                 <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Synced</th><th>Pruned</th><th>Notes</th></tr></thead>
                 <tbody id="runsBody"><tr><td colspan="6" class="sub">No sync runs yet.</td></tr></tbody>
               </table>
@@ -1098,7 +1226,7 @@
                 <button class="btn secondary small" onclick="loadEvents()">Refresh</button>
               </div>
               <div style="overflow-x:auto">
-                <table>
+                <table class="mobile-cards">
                   <thead><tr><th>Preview</th><th>Time</th><th>Type</th><th>Trigger</th><th>Location</th><th>Size</th><th>Destinations</th></tr></thead>
                   <tbody id="eventsBody"><tr><td colspan="7" class="sub">No events recorded yet.</td></tr></tbody>
                 </table>
@@ -1762,6 +1890,8 @@
     // ─── Theme Switcher ───
     function applyThemeUI(t) {
       document.documentElement.setAttribute("data-theme", t);
+      const mc = document.getElementById("metaThemeColor");
+      if (mc) mc.setAttribute("content", t === "dark" ? "#171721" : "#171721");
       document.getElementById("themeLabel").textContent = t === "dark" ? "Light Mode" : "Dark Mode";
       document.getElementById("themeIcon").innerHTML = t === "dark"
         ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
@@ -1793,6 +1923,7 @@
         if (activeSection === "dashcam") { loadViewerEvents(); loadEvents(); }
         if (activeSection === "media") { loadYTPlaylists(); loadABSState(); loadStagedMedia(); loadTeslaStudio(); }
         if (activeSection === "settings") { loadLogs(); loadYtDlpStatus(); }
+        if (window.innerWidth <= 860) window.scrollTo({ top: 0, behavior: "instant" });
       });
     });
 
@@ -1933,6 +2064,8 @@
         const sideTemp = s.telemetry?.cpu_temp_c ? `${s.telemetry.cpu_temp_c.toFixed(0)}°C` : "";
         document.getElementById("sideTemp").textContent = [sideCpu, sideTemp].filter(Boolean).join(" · ");
         document.getElementById("sideWifi").textContent = s.wifi.connected ? `${s.wifi.ssid} · ${s.wifi.ip}` : "Offline";
+        const mobTop = document.getElementById("mobTopStatus");
+        if (mobTop) mobTop.textContent = [fmtPhaseLabel(s.phase), sideTemp].filter(Boolean).join(" · ");
 
         // Unified System Status Widget
         const tel = s.telemetry || {}, hlth = s.health || {};
@@ -2049,12 +2182,12 @@
       const runs = await api("/api/runs");
       const tb = document.getElementById("runsBody");
       tb.innerHTML = runs.length ? runs.map(r => `<tr>
-        <td>${fmtTime(r.started_at)}</td>
-        <td><span class="pill">${r.trigger}</span></td>
-        <td><span class="pill ${r.status==='success'?'ok':r.status==='partial'?'warn':'danger'}">${r.status}</span></td>
-        <td>${r.events_synced} (${fmtBytes(r.bytes_uploaded)})</td>
-        <td>${r.events_pruned} (${fmtBytes(r.bytes_pruned)})</td>
-        <td class="sub">${escapeHtml(r.error || "OK")}</td>
+        <td data-label="Started">${fmtTime(r.started_at)}</td>
+        <td data-label="Trigger"><span class="pill">${r.trigger}</span></td>
+        <td data-label="Status"><span class="pill ${r.status==='success'?'ok':r.status==='partial'?'warn':'danger'}">${r.status}</span></td>
+        <td data-label="Synced">${r.events_synced} (${fmtBytes(r.bytes_uploaded)})</td>
+        <td data-label="Pruned">${r.events_pruned} (${fmtBytes(r.bytes_pruned)})</td>
+        <td data-label="Notes" class="sub">${escapeHtml(r.error || "OK")}</td>
       </tr>`).join("") : '<tr><td colspan="6" class="sub">No sync runs yet.</td></tr>';
     }
 
@@ -2826,13 +2959,13 @@
           ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" style="width:60px;height:34px;object-fit:cover;border-radius:6px;display:block;background:#111" onerror="this.style.display='none'" />`
           : `<span class="sub">—</span>`;
         return `<tr>
-          <td>${thumbCell}</td>
-          <td>${fmtTime(ev.event_time)}</td>
-          <td><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${ev.folder_type}</span></td>
-          <td>${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${ev.camera})`:""}</td>
-          <td>${locCell}</td>
-          <td>${ev.clip_count} (${fmtBytes(ev.total_bytes)})</td>
-          <td>${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
+          <td data-label="Preview">${thumbCell}</td>
+          <td data-label="Time">${fmtTime(ev.event_time)}</td>
+          <td data-label="Type"><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${ev.folder_type}</span></td>
+          <td data-label="Trigger">${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${ev.camera})`:""}</td>
+          <td data-label="Location">${locCell}</td>
+          <td data-label="Size">${ev.clip_count} (${fmtBytes(ev.total_bytes)})</td>
+          <td data-label="Destinations">${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
         </tr>`;
       }).join("") : '<tr><td colspan="7" class="sub">No events scanned yet.</td></tr>';
     }

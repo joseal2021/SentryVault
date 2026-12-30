@@ -349,4 +349,15 @@ func TestWebServerEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(teslaBody), "lock_chime") {
 		t.Fatalf("unexpected tesla studio state: status=%d body=%s", resp.StatusCode, string(teslaBody))
 	}
+
+	// 11. PWA Web App Manifest
+	resp, err = http.Get(ts.URL + "/manifest.webmanifest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(manBody), `"standalone"`) {
+		t.Fatalf("unexpected manifest response: status=%d body=%s", resp.StatusCode, string(manBody))
+	}
 }

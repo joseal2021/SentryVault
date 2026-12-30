@@ -161,6 +161,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/media/abs/queue/{id}/retry", s.handleABSRetry)
 	s.mux.HandleFunc("POST /api/media/abs/check", s.handleABSCheck)
 	s.mux.HandleFunc("GET /setup", s.handleSetupPage)
+	s.mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
 	s.mux.HandleFunc("GET /api/wifi/setup", s.handleWiFiSetupState)
 	s.mux.HandleFunc("POST /api/wifi/scan", s.handleWiFiScan)
 	s.mux.HandleFunc("POST /api/wifi/connect", s.handleWiFiConnect)
@@ -170,6 +171,32 @@ func (s *Server) routes() {
 	sub, _ := fs.Sub(staticFS, "static")
 	fileServer := http.FileServer(http.FS(sub))
 	s.mux.Handle("GET /", fileServer)
+}
+
+func (s *Server) handleManifest(w http.ResponseWriter, _ *http.Request) {
+	name := s.store.Get().Device.Name
+	if name == "" {
+		name = "SentryVault"
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name":             name,
+		"short_name":       "SentryVault",
+		"description":      "TeslaCam Dual-LUN Backup & In-Car Media Hub",
+		"start_url":        "/",
+		"display":          "standalone",
+		"background_color": "#171721",
+		"theme_color":      "#171721",
+		"icons": []map[string]any{
+			{
+				"src":     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23171721'/%3E%3Ccircle cx='64' cy='64' r='42' fill='none' stroke='%239A9CA8' stroke-width='10'/%3E%3Ccircle cx='64' cy='64' r='26' fill='%23FF3B30'/%3E%3C/svg%3E",
+				"sizes":   "any",
+				"type":    "image/svg+xml",
+				"purpose": "any maskable",
+			},
+		},
+	})
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
