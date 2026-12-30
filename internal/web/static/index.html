@@ -847,16 +847,86 @@
     th { color: var(--muted); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; }
     tbody tr:last-child td { border-bottom: none; }
 
-    /* ─── 4-Camera Grid ─── */
-    .cam-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
-    @media (max-width: 700px) { .cam-grid { grid-template-columns: 1fr; } }
-    .cam-tile { position: relative; background: #0b0b12; border-radius: var(--r-md); overflow: hidden; aspect-ratio: 4 / 3; }
-    .cam-tile video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    /* ─── Tesla-Style Mobile-First Dashcam Player ─── */
+    .cam-studio {
+      background: #0f0f0f; color: #ffffff; border-radius: 16px;
+      padding: 14px 16px 16px; margin-bottom: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .cam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .cam-grid.single { grid-template-columns: 1fr; }
+    .cam-grid.single .cam-tile { display: none; }
+    .cam-grid.single .cam-tile.focused { display: block; }
+    .cam-tile {
+      position: relative; background: #07070b; border-radius: 10px; overflow: hidden;
+      aspect-ratio: 4 / 3; cursor: pointer;
+    }
+    .cam-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
     .cam-tile.mirror video { transform: scaleX(-1); }
+    .cam-tile.no-src::after {
+      content: "Camera not recorded in this clip";
+      position: absolute; inset: 0; display: grid; place-items: center;
+      color: #71717a; font-size: 0.8rem; padding: 12px; text-align: center;
+    }
     .cam-label {
-      position: absolute; top: 8px; left: 8px;
-      background: rgba(23, 23, 33, 0.78); color: var(--on-dark);
-      padding: 3px 9px; border-radius: var(--r-pill); font-size: 0.72rem; backdrop-filter: blur(6px);
+      position: absolute; top: 8px; left: 8px; z-index: 2;
+      background: rgba(15, 15, 20, 0.78); color: #f4f4f5;
+      padding: 3px 9px; border-radius: 9999px; font-size: 0.72rem; font-weight: 500;
+      backdrop-filter: blur(6px); pointer-events: none;
+    }
+    .cam-scrub-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .cam-scrub-row input[type="range"] { flex: 1; accent-color: #ff3b30; min-height: 28px; }
+    .cam-time { font-size: 0.76rem; color: #a1a1aa; font-variant-numeric: tabular-nums; min-width: 34px; }
+    .cam-transport {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-top: 8px;
+    }
+    .cam-trans-mid { display: flex; align-items: center; gap: 10px; }
+    .cam-play-main {
+      width: 44px; height: 44px; border-radius: 9999px; border: none;
+      background: #ffffff; color: #09090b;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: transform 0.1s, opacity 0.14s;
+    }
+    .cam-play-main:active { transform: scale(0.92); }
+    .cam-play-main svg { width: 18px; height: 18px; fill: currentColor; }
+    .cam-skip-btn {
+      height: 36px; padding: 0 11px; border-radius: 9999px; border: none;
+      background: #242427; color: #e4e4e7; font-family: inherit; font-size: 0.78rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .cam-skip-btn:hover { background: #323238; }
+    .cam-meta-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .ev-strip {
+      display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 6px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .ev-strip::-webkit-scrollbar { display: none; }
+    .ev-card {
+      flex: 0 0 172px; background: #161618; border-radius: 10px; overflow: hidden;
+      border: 1.5px solid transparent; cursor: pointer; text-align: left; padding: 0;
+      color: #ffffff; font-family: inherit; transition: border-color 0.14s, background 0.14s;
+    }
+    .ev-card:hover { background: #1f1f24; }
+    .ev-card.active { border-color: #ff3b30; background: #1c1c22; }
+    .ev-thumb-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0a0a0f; overflow: hidden; }
+    .ev-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ev-dot {
+      position: absolute; top: 6px; left: 6px; padding: 2px 7px; border-radius: 9999px;
+      font-size: 10px; font-weight: 600; background: rgba(9, 9, 11, 0.78);
+    }
+    .ev-dot.sentry { color: #ff5b4d; }
+    .ev-dot.saved { color: #7c8cf8; }
+    .ev-info { padding: 8px 10px; }
+    .ev-title { font-size: 0.78rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev-sub { font-size: 0.7rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    @media (max-width: 860px) {
+      .cam-studio { padding: 12px 12px 14px; }
+      .cam-grid { gap: 5px; }
+      .cam-label { font-size: 0.66rem; padding: 2px 7px; top: 5px; left: 5px; }
     }
 
     /* ─── Log Box ─── */
@@ -1231,62 +1301,90 @@
           </div>
         </section>
 
-        <!-- ══════════ 2. DASHCAM (4-CAM VIEWER + EVENTS) ══════════ -->
+        <!-- ══════════ 2. DASHCAM (MOBILE-FIRST VIEWER + EVENTS) ══════════ -->
         <section id="sec-dashcam" class="section">
-          <div class="page-header">
-            <div class="row" style="gap:12px">
+          <div class="between" style="margin-bottom:14px">
+            <div class="row" style="gap:10px">
               <span class="tesla-lockup" aria-hidden="true">
                 <svg width="21" height="21" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" stroke="#8E8E93" stroke-width="6"/><circle cx="32" cy="32" r="15.5" fill="#FF3B30"/></svg>
                 <svg width="23" height="23" viewBox="0 0 64 64" fill="none"><rect x="7" y="14" width="50" height="36" rx="3" stroke="#8E8E93" stroke-width="5.5"/><circle cx="27" cy="32" r="8.5" stroke="#8E8E93" stroke-width="5"/><circle cx="46.5" cy="23.5" r="3" fill="#FF3B30"/></svg>
               </span>
               <h1 class="page-title">Dashcam</h1>
             </div>
-            <button class="btn secondary" onclick="refreshViewerSnapshot()">Refresh Live Snapshot</button>
+            <button class="btn secondary small" onclick="refreshViewerSnapshot()">Refresh Clips</button>
           </div>
 
           <div class="seg-bar">
-            <button class="seg-btn active" onclick="switchSub('dashcam','viewer',this)">4-Camera Viewer</button>
+            <button class="seg-btn active" onclick="switchSub('dashcam','viewer',this)">Viewer</button>
             <button class="seg-btn" onclick="switchSub('dashcam','events',this)">Event Ledger</button>
           </div>
 
           <div id="sub-dashcam-viewer" class="subview active">
-            <div class="card">
-              <div class="form-grid">
-                <div><label>Event</label><select id="v_event" onchange="selectViewerEvent()"></select></div>
-                <div><label>Segment</label><select id="v_segment" onchange="loadViewerSegment()"></select></div>
-                <div>
-                  <label>Speed</label>
-                  <select id="v_speed" onchange="setViewerSpeed()">
-                    <option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
-                  </select>
+            <div id="viewerEmptyBox" class="ms-pl-card" style="display:none;text-align:center;padding:28px 18px">
+              <div id="viewerNotice" class="sub" style="margin:0 0 12px">Loading clips...</div>
+              <button class="btn secondary small" onclick="refreshViewerSnapshot()">Refresh Snapshot</button>
+            </div>
+
+            <div id="viewerPlayerCard" class="cam-studio">
+              <!-- Camera Angle Switcher -->
+              <div class="ms-chips" id="camModeChips" style="margin-top:0">
+                <button type="button" class="ms-chip" data-cam="front" onclick="setCamView('front')">Front</button>
+                <button type="button" class="ms-chip" data-cam="back" onclick="setCamView('back')">Rear</button>
+                <button type="button" class="ms-chip" data-cam="left_repeater" onclick="setCamView('left_repeater')">Left</button>
+                <button type="button" class="ms-chip" data-cam="right_repeater" onclick="setCamView('right_repeater')">Right</button>
+                <button type="button" class="ms-chip" data-cam="grid" onclick="setCamView('grid')">2×2 Grid</button>
+              </div>
+
+              <!-- Video Stage (Single Focused Camera on Phone, or 2x2 Grid) -->
+              <div id="camGrid" class="cam-grid">
+                <div class="cam-tile" id="tile_front" onclick="onCamTileTap('front')"><span class="cam-label">Front</span><video id="vid_front" muted playsinline></video></div>
+                <div class="cam-tile mirror" id="tile_back" onclick="onCamTileTap('back')"><span class="cam-label">Rear</span><video id="vid_back" muted playsinline></video></div>
+                <div class="cam-tile mirror" id="tile_left_repeater" onclick="onCamTileTap('left_repeater')"><span class="cam-label">Left</span><video id="vid_left_repeater" muted playsinline></video></div>
+                <div class="cam-tile mirror" id="tile_right_repeater" onclick="onCamTileTap('right_repeater')"><span class="cam-label">Right</span><video id="vid_right_repeater" muted playsinline></video></div>
+              </div>
+
+              <!-- Timeline Scrubber -->
+              <div class="cam-scrub-row">
+                <span id="vTimeCur" class="cam-time">0:00</span>
+                <input id="vScrub" type="range" min="0" max="60" value="0" step="0.2" oninput="scrubViewer(this.value)" />
+                <span id="vTimeDur" class="cam-time" style="text-align:right">0:00</span>
+              </div>
+
+              <!-- One-Thumb Transport Controls -->
+              <div class="cam-transport">
+                <button id="vSpeedBtn" type="button" class="cam-skip-btn" onclick="cycleViewerSpeed()">1x</button>
+                <div class="cam-trans-mid">
+                  <button type="button" class="cam-skip-btn" onclick="skipViewer(-10)">-10s</button>
+                  <button id="vPlayBtn" type="button" class="cam-play-main" aria-label="Play or Pause" onclick="toggleViewerPlay()"></button>
+                  <button type="button" class="cam-skip-btn" onclick="skipViewer(10)">+10s</button>
+                </div>
+                <span id="vSegCount" style="font-size:0.74rem;color:#71717a;min-width:44px;text-align:right"></span>
+              </div>
+
+              <!-- Segment Pills (Shown when event has >1 minute segment) -->
+              <div id="vSegChips" class="ms-chips" style="display:none;margin-top:10px"></div>
+
+              <!-- Compact Event Info & Share Strip -->
+              <div id="viewerMetaBar" class="cam-meta-foot">
+                <div style="min-width:0;flex:1">
+                  <div id="viewerEventTitle" style="font-size:0.88rem;font-weight:500;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">—</div>
+                  <div id="viewerEventLoc" style="font-size:0.76rem;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">—</div>
+                </div>
+                <div class="row" style="gap:6px">
+                  <a id="viewerMapBtn" href="#" target="_blank" rel="noopener" class="ms-chip" style="display:none;text-decoration:none">Maps</a>
+                  <button type="button" class="ms-chip" onclick="exportCurrentClip('zip')">ZIP</button>
+                  <button id="exportGridBtn" type="button" class="ms-chip active" onclick="exportCurrentClip('grid')">2×2 MP4</button>
                 </div>
               </div>
-              <div id="viewerNotice" class="sub" style="margin-top:8px"></div>
-              <div id="viewerMetaBar" class="card feature tight between" style="display:none;margin:12px 0 0;padding:12px 14px">
-                <div class="row" style="gap:12px">
-                  <img id="viewerThumbImg" alt="Event thumbnail" style="width:84px;height:48px;object-fit:cover;border-radius:8px;display:none;background:#111" />
-                  <div>
-                    <div id="viewerEventTitle" style="font-weight:480"></div>
-                    <div id="viewerEventLoc" class="sub" style="margin:2px 0 0"></div>
-                  </div>
-                </div>
-                <div class="row">
-                  <a id="viewerMapBtn" href="#" target="_blank" rel="noopener" class="btn secondary small" style="display:none">Open in Maps</a>
-                  <button class="btn secondary small" onclick="exportCurrentClip('zip')">Share 4-Cam ZIP</button>
-                  <button id="exportGridBtn" class="btn small" onclick="exportCurrentClip('grid')">Export 2×2 MP4</button>
-                </div>
+            </div>
+
+            <!-- Horizontal Clips Strip -->
+            <div id="viewerStripWrap" style="display:none">
+              <div class="between" style="margin-bottom:8px">
+                <h3 style="margin:0;font-size:0.9rem">Recorded Clips</h3>
+                <span id="viewerClipCount" class="sub" style="margin:0"></span>
               </div>
-              <div class="row" style="margin-top:14px">
-                <button id="vPlayBtn" class="btn small" onclick="toggleViewerPlay()">Play</button>
-                <input id="vScrub" type="range" min="0" max="60" value="0" step="0.2" style="flex:1" oninput="scrubViewer(this.value)" />
-                <span id="vTime" class="sub" style="margin:0">0:00 / 0:00</span>
-              </div>
-              <div class="cam-grid">
-                <div class="cam-tile"><span class="cam-label">Front</span><video id="vid_front" muted playsinline></video></div>
-                <div class="cam-tile mirror"><span class="cam-label">Rear</span><video id="vid_back" muted playsinline></video></div>
-                <div class="cam-tile mirror"><span class="cam-label">Left Repeater</span><video id="vid_left_repeater" muted playsinline></video></div>
-                <div class="cam-tile mirror"><span class="cam-label">Right Repeater</span><video id="vid_right_repeater" muted playsinline></video></div>
-              </div>
+              <div id="viewerEventStrip" class="ev-strip"></div>
             </div>
           </div>
 
@@ -3203,9 +3301,53 @@
       catch (e) { showToast(e.message, true); }
     }
 
-    // ─── Dashcam Viewer, Events, Speed Test & Logs ───
-    let viewerEvents = [], viewerMaster = null;
+    // ─── Dashcam Viewer (Mobile-First Tesla-Style Player), Events, Speed Test & Logs ───
+    let viewerEvents = [], viewerMaster = null, viewerEventIdx = 0, viewerSegIdx = 0;
+    let viewerSpeedIdx = 1, viewerCamMode = window.innerWidth <= 768 ? "front" : "grid";
+    const viewerSpeeds = [0.5, 1, 2, 4];
     const camAngles = ["front", "back", "left_repeater", "right_repeater"];
+
+    function setCamView(mode) {
+      viewerCamMode = mode;
+      const grid = document.getElementById("camGrid");
+      if (grid) {
+        grid.classList.toggle("single", mode !== "grid");
+        camAngles.forEach(a => document.getElementById("tile_" + a)?.classList.toggle("focused", a === mode));
+      }
+      document.querySelectorAll("#camModeChips .ms-chip").forEach(b => b.classList.toggle("active", b.dataset.cam === mode));
+    }
+    function onCamTileTap(angle) {
+      if (viewerCamMode === "grid") {
+        setCamView(angle);
+      } else {
+        toggleViewerPlay();
+      }
+    }
+    function updateViewerPlayIcon(playing) {
+      const btn = document.getElementById("vPlayBtn");
+      if (btn) btn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+    }
+    function renderViewerEventStrip() {
+      const strip = document.getElementById("viewerEventStrip");
+      const wrap = document.getElementById("viewerStripWrap");
+      if (!viewerEvents.length) { wrap.style.display = "none"; return; }
+      wrap.style.display = "block";
+      document.getElementById("viewerClipCount").textContent = `${viewerEvents.length} clip${viewerEvents.length === 1 ? "" : "s"}`;
+      strip.innerHTML = viewerEvents.map((ev, i) => {
+        const isSentry = ev.folder_type === "SentryClips";
+        const shortTime = (ev.event_time || "").replace(" UTC", "").slice(5, 16);
+        return `<button type="button" class="ev-card ${i === viewerEventIdx ? 'active' : ''}" onclick="selectViewerEvent(${i})">
+          <div class="ev-thumb-wrap">
+            ${ev.has_thumb ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" loading="lazy" />` : ''}
+            <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
+          </div>
+          <div class="ev-info">
+            <div class="ev-title">${escapeHtml(ev.reason || "Clip")}</div>
+            <div class="ev-sub">${escapeHtml(shortTime)} · ${(ev.segments||[]).length}m</div>
+          </div>
+        </button>`;
+      }).join("");
+    }
 
     async function loadEvents() {
       const evs = await api("/api/events");
@@ -3230,45 +3372,57 @@
     async function loadViewerEvents() {
       const data = await api("/api/viewer/events");
       viewerEvents = data.events || [];
-      const sel = document.getElementById("v_event");
-      document.getElementById("viewerNotice").textContent = !data.available ? data.reason : (viewerEvents.length ? `${viewerEvents.length} event(s) ready` : "No events in snapshot yet.");
-      if (!viewerEvents.length) {
-        sel.innerHTML = '<option value="">No events</option>';
-        document.getElementById("v_segment").innerHTML = "";
-        document.getElementById("viewerMetaBar").style.display = "none";
+      const emptyBox = document.getElementById("viewerEmptyBox");
+      const playerCard = document.getElementById("viewerPlayerCard");
+      if (!data.available || !viewerEvents.length) {
+        emptyBox.style.display = "block";
+        playerCard.style.display = "none";
+        document.getElementById("viewerStripWrap").style.display = "none";
+        document.getElementById("viewerNotice").textContent = !data.available ? data.reason : "No recorded clips in snapshot yet.";
         return;
       }
-      sel.innerHTML = viewerEvents.map((ev,i) => `<option value="${i}">${ev.event_time} · ${ev.folder_type} · ${ev.reason}</option>`).join("");
-      selectViewerEvent();
+      emptyBox.style.display = "none";
+      playerCard.style.display = "block";
+      if (viewerEventIdx >= viewerEvents.length) viewerEventIdx = 0;
+      selectViewerEvent(viewerEventIdx);
     }
     async function refreshViewerSnapshot() { try { await api("/api/viewer/refresh", { method: "POST" }); showToast("Snapshot refreshed"); loadViewerEvents(); loadStatus(); } catch (e) { showToast(e.message, true); } }
-    function selectViewerEvent() {
-      const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];
-      const bar = document.getElementById("viewerMetaBar");
-      if (ev) {
-        bar.style.display = "flex";
-        document.getElementById("viewerEventTitle").textContent = `${ev.reason} · ${ev.camera}`;
-        const loc = [ev.street, ev.city].filter(Boolean).join(", ");
-        document.getElementById("viewerEventLoc").textContent = `${ev.event_time}${loc ? " · " + loc : ""}`;
-        const thumb = document.getElementById("viewerThumbImg");
-        if (ev.has_thumb) {
-          thumb.src = `/api/viewer/thumb?key=${encodeURIComponent(ev.key)}`;
-          thumb.style.display = "block";
-        } else {
-          thumb.style.display = "none";
-        }
-        const mapBtn = document.getElementById("viewerMapBtn");
-        if (ev.map_url) { mapBtn.href = ev.map_url; mapBtn.style.display = "inline-flex"; }
-        else { mapBtn.style.display = "none"; }
+    function selectViewerEvent(idx) {
+      if (typeof idx === "number") viewerEventIdx = idx;
+      const ev = viewerEvents[viewerEventIdx];
+      renderViewerEventStrip();
+      if (!ev) return;
+
+      document.getElementById("viewerEventTitle").textContent = `${ev.reason} · ${ev.camera}`;
+      const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+      document.getElementById("viewerEventLoc").textContent = `${(ev.event_time || "").replace(" UTC", "")}${loc ? " · " + loc : ""}`;
+      const mapBtn = document.getElementById("viewerMapBtn");
+      if (ev.map_url) { mapBtn.href = ev.map_url; mapBtn.style.display = "inline-flex"; }
+      else { mapBtn.style.display = "none"; }
+
+      const segs = ev.segments || [];
+      viewerSegIdx = Math.max(0, segs.length - 1); // Start on final trigger minute
+      document.getElementById("vSegCount").textContent = segs.length ? `${viewerSegIdx + 1}/${segs.length}` : "";
+      const segBox = document.getElementById("vSegChips");
+      if (segs.length > 1) {
+        segBox.style.display = "flex";
+        segBox.innerHTML = segs.map((s, i) => `<button type="button" class="ms-chip ${i === viewerSegIdx ? 'active' : ''}" onclick="selectViewerSegment(${i})">${escapeHtml((s.timestamp || "").slice(11).replace(/-/g, ":") || ("Clip " + (i + 1)))}</button>`).join("");
       } else {
-        bar.style.display = "none";
+        segBox.style.display = "none";
       }
-      document.getElementById("v_segment").innerHTML = ev?.segments?.length ? ev.segments.map((s,i)=>`<option value="${i}">Segment ${i+1} · ${s.timestamp}</option>`).join("") : "";
+      loadViewerSegment();
+    }
+    function selectViewerSegment(i) {
+      viewerSegIdx = i;
+      const ev = viewerEvents[viewerEventIdx];
+      const segs = ev?.segments || [];
+      document.getElementById("vSegCount").textContent = segs.length ? `${viewerSegIdx + 1}/${segs.length}` : "";
+      document.querySelectorAll("#vSegChips .ms-chip").forEach((b, idx) => b.classList.toggle("active", idx === i));
       loadViewerSegment();
     }
     function exportCurrentClip(mode) {
-      const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];
-      const seg = ev?.segments?.[parseInt(document.getElementById("v_segment").value,10)];
+      const ev = viewerEvents[viewerEventIdx];
+      const seg = ev?.segments?.[viewerSegIdx];
       if (!ev || !seg) { showToast("Select a clip segment first", true); return; }
       const url = `/api/viewer/export?key=${encodeURIComponent(ev.key)}&segment=${encodeURIComponent(seg.timestamp)}&mode=${encodeURIComponent(mode)}`;
       if (mode === "grid") showToast("Rendering 2×2 composite MP4 via ffmpeg — download will start shortly...");
@@ -3364,33 +3518,75 @@
       } catch (e) { showToast(e.message, true); }
     }
     function loadViewerSegment() {
-      const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];
-      const seg = ev?.segments?.[parseInt(document.getElementById("v_segment").value,10)];
+      const ev = viewerEvents[viewerEventIdx];
+      const seg = ev?.segments?.[viewerSegIdx];
       if (!ev || !seg) return;
-      viewerMaster = null; const spd = parseFloat(document.getElementById("v_speed").value) || 1;
+      viewerMaster = null;
+      const spd = viewerSpeeds[viewerSpeedIdx] || 1;
+      document.getElementById("vSpeedBtn").textContent = spd + "x";
+      document.getElementById("vTimeCur").textContent = "0:00";
+      document.getElementById("vTimeDur").textContent = "0:00";
+      document.getElementById("vScrub").value = 0;
+
+      let firstAvail = null;
       camAngles.forEach(a => {
-        const v = document.getElementById("vid_"+a); v.pause(); const f = seg.angles[a];
+        const v = document.getElementById("vid_"+a);
+        const tile = document.getElementById("tile_"+a);
+        const chip = document.querySelector(`#camModeChips .ms-chip[data-cam="${a}"]`);
+        v.pause();
+        const f = seg.angles[a];
+        if (chip) chip.style.opacity = f ? "1" : "0.42";
+        if (tile) tile.classList.toggle("no-src", !f);
         if (f) {
+          if (!firstAvail) firstAvail = a;
           v.src = `/api/viewer/video?key=${encodeURIComponent(ev.key)}&file=${encodeURIComponent(f)}`;
           v.playbackRate = spd;
-          v.onloadedmetadata = () => { if (!viewerMaster || v.duration > viewerMaster.duration) { viewerMaster = v; document.getElementById("vScrub").max = v.duration || 60; } };
+          v.onloadedmetadata = () => {
+            if (!viewerMaster || v.duration > viewerMaster.duration) {
+              viewerMaster = v;
+              document.getElementById("vScrub").max = v.duration || 60;
+              document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
+            }
+          };
           v.ontimeupdate = () => {
             if (v !== viewerMaster) return;
             document.getElementById("vScrub").value = v.currentTime;
-            document.getElementById("vTime").textContent = `${fmtSec(v.currentTime)} / ${fmtSec(v.duration)}`;
+            document.getElementById("vTimeCur").textContent = fmtSec(v.currentTime);
+            document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
             camAngles.forEach(a2 => { const o = document.getElementById("vid_"+a2); if (o===viewerMaster||!o.src||!o.duration) return; const t = v.currentTime - (v.duration - o.duration); if (t >= 0 && Math.abs(o.currentTime - t) > 0.4) o.currentTime = Math.min(o.duration, t); });
           };
-        } else { v.removeAttribute("src"); v.load(); }
+          v.onended = () => { if (v === viewerMaster) updateViewerPlayIcon(false); };
+        } else {
+          v.removeAttribute("src");
+          v.load();
+        }
       });
-      document.getElementById("vPlayBtn").textContent = "Play";
+
+      // On mobile single-camera mode, auto-select an available angle if current angle is absent
+      if (viewerCamMode !== "grid" && !seg.angles[viewerCamMode] && firstAvail) {
+        setCamView(firstAvail);
+      } else {
+        setCamView(viewerCamMode);
+      }
+      updateViewerPlayIcon(false);
     }
     function toggleViewerPlay() {
       const playing = viewerMaster && !viewerMaster.paused;
       camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (!v.src) return; playing ? v.pause() : v.play().catch(()=>{}); });
-      document.getElementById("vPlayBtn").textContent = playing ? "Play" : "Pause";
+      updateViewerPlayIcon(!playing);
     }
-    function setViewerSpeed() { const s = parseFloat(document.getElementById("v_speed").value)||1; camAngles.forEach(a => document.getElementById("vid_"+a).playbackRate = s); }
-    function scrubViewer(val) { const t = parseFloat(val)||0, md = viewerMaster?.duration||60; camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (v.src&&v.duration) v.currentTime = Math.min(v.duration, Math.max(0, t - (md - v.duration))); }); }
+    function skipViewer(delta) {
+      const cur = viewerMaster?.currentTime || 0;
+      const dur = viewerMaster?.duration || 60;
+      scrubViewer(Math.min(dur, Math.max(0, cur + delta)));
+    }
+    function cycleViewerSpeed() {
+      viewerSpeedIdx = (viewerSpeedIdx + 1) % viewerSpeeds.length;
+      const s = viewerSpeeds[viewerSpeedIdx];
+      document.getElementById("vSpeedBtn").textContent = s + "x";
+      camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (v) v.playbackRate = s; });
+    }
+    function scrubViewer(val) { const t = parseFloat(val)||0, md = viewerMaster?.duration||60; document.getElementById("vTimeCur").textContent = fmtSec(t); camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (v.src&&v.duration) v.currentTime = Math.min(v.duration, Math.max(0, t - (md - v.duration))); }); }
 
     async function loadLogs() {
       const logs = await api("/api/logs?limit=250");
