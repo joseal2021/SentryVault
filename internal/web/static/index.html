@@ -526,8 +526,10 @@
     }
     .ms-chips::-webkit-scrollbar { display: none; }
     .ms-chip {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       height: 32px; padding: 0 14px; border-radius: 9999px; border: none; flex-shrink: 0;
       background: #242427; color: #e4e4e7; font-family: inherit; font-size: 0.82rem; font-weight: 500;
+      line-height: 1; white-space: nowrap;
       cursor: pointer; transition: background 0.14s, color 0.14s;
     }
     .ms-chip:hover { background: #2e2e33; }
@@ -654,6 +656,41 @@
     .ms-pl-card .icon-btn:hover { background: #242427; color: #ffffff; }
     .ms-pl-card .pl-pill { background: #242427; color: #e4e4e7; }
     .ms-pl-card .pl-pill.active { background: #ffffff; color: #09090b; font-weight: 600; }
+
+    /* Mini Audio Preview Player & Track Play Button */
+    .ms-play-btn {
+      width: 34px; height: 34px; border-radius: 9999px; flex-shrink: 0; border: none;
+      background: #242427; color: #ffffff;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: background 0.14s, color 0.14s, transform 0.1s;
+    }
+    .ms-play-btn:hover { background: #34343a; }
+    .ms-play-btn:active { transform: scale(0.92); }
+    .ms-play-btn.playing { background: #1ed760; color: #09090b; }
+    .ms-play-btn svg { width: 14px; height: 14px; fill: currentColor; }
+    .ms-mini-player {
+      display: none; flex-direction: column; gap: 10px;
+      background: #1a1a20; border: 1px solid rgba(30, 215, 96, 0.28);
+      border-radius: 12px; padding: 12px 14px; margin-bottom: 14px;
+    }
+    .ms-mini-player.open { display: flex; }
+    .ms-mp-top { display: flex; align-items: center; gap: 11px; }
+    .ms-mp-art { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; background: #242427; flex-shrink: 0; }
+    .ms-mp-scrub { display: flex; align-items: center; gap: 10px; }
+    .ms-mp-scrub input[type="range"] { flex: 1; accent-color: #1ed760; min-height: 24px; }
+    .ms-mp-time { font-size: 0.75rem; color: #a1a1aa; font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
+
+    /* Dark Studio Inputs for Lock Chime & LightShow */
+    .studio-picker {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: #1a1a1f; border: 1.5px dashed rgba(255, 255, 255, 0.16);
+      border-radius: 12px; padding: 14px 16px; cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .studio-picker:hover { border-color: #1ed760; background: #202026; }
+    .studio-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+    .ms-pl-card input[type="number"] { background: #1a1a1f; color: #ffffff; border-color: rgba(255,255,255,0.12); }
+    .ms-pl-card label { color: #a1a1aa; }
 
     /* ─── Rich Speed Test Panel ─── */
     .spd-grid {
@@ -1279,10 +1316,10 @@
           </div>
 
           <div class="seg-bar">
-            <button class="seg-btn active" onclick="switchSub('media','yt',this)">YouTube Music</button>
-            <button class="seg-btn" onclick="switchSub('media','abs',this)">Audiobookshelf</button>
-            <button class="seg-btn" onclick="switchSub('media','tesla',this)">Lock Chime &amp; LightShow</button>
-            <button class="seg-btn" onclick="switchSub('media','upload',this)">Upload &amp; Servers</button>
+            <button class="seg-btn active" onclick="switchSub('media','yt',this)">Music</button>
+            <button class="seg-btn" onclick="switchSub('media','abs',this)">Audiobooks</button>
+            <button class="seg-btn" onclick="switchSub('media','tesla',this)">Chime &amp; Show</button>
+            <button class="seg-btn" onclick="switchSub('media','upload',this)">Uploads</button>
           </div>
 
           <!-- SUB: YOUTUBE MUSIC (Spotify / YT Music Architecture) -->
@@ -1325,9 +1362,9 @@
 
                 <!-- Active Search Results / Skeletons -->
                 <div id="msResultsWrap" style="display:none">
-                  <div id="ytResultsBar" class="between" style="margin-bottom:14px">
-                    <span id="ytResultsCount" style="font-size:0.82rem;color:#a1a1aa"></span>
-                    <button id="ytAddAllBtn" type="button" class="ms-chip" onclick="addAllSearchResults()">+ Add All to Playlist</button>
+                  <div id="ytResultsBar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px">
+                    <span id="ytResultsCount" style="font-size:0.82rem;color:#a1a1aa;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+                    <button id="ytAddAllBtn" type="button" class="ms-chip" onclick="addAllSearchResults()">+ Add All</button>
                   </div>
                   <div id="ytResults"></div>
                 </div>
@@ -1343,6 +1380,25 @@
                   <button class="btn small" onclick="openNewPlaylistModal()">+ New Playlist</button>
                 </div>
               </div>
+
+              <!-- In-Browser Track Preview Player -->
+              <div id="ytMiniPlayer" class="ms-mini-player">
+                <audio id="ytAudioEl" preload="metadata"></audio>
+                <div class="ms-mp-top">
+                  <img id="mpArt" class="ms-mp-art" alt="" />
+                  <div class="ms-tmeta">
+                    <div id="mpTitle" class="ms-ttitle" style="color:#1ed760">—</div>
+                    <div id="mpArtist" class="ms-tsub">—</div>
+                  </div>
+                  <button id="mpPlayBtn" type="button" class="ms-play-btn playing" onclick="toggleMiniPlayerPlay()"></button>
+                  <button type="button" class="icon-btn" title="Close Player" onclick="closeMiniPlayer()">✕</button>
+                </div>
+                <div class="ms-mp-scrub">
+                  <input id="mpScrub" type="range" min="0" max="100" value="0" step="0.5" oninput="seekMiniPlayer(this.value)" />
+                  <span id="mpTime" class="ms-mp-time">0:00 / 0:00</span>
+                </div>
+              </div>
+
               <div id="plHeader" class="between" style="margin-bottom:8px"></div>
               <div id="plTracks"></div>
             </div>
@@ -1423,61 +1479,67 @@
 
           <!-- SUB: LOCK CHIME, BOOMBOX & LIGHTSHOW -->
           <div id="sub-media-tesla" class="subview">
-            <div class="card">
+            <div class="ms-pl-card">
               <div class="between" style="margin-bottom:12px">
                 <div>
-                  <h2>Custom Tesla Lock Chime (<code>LockChime.wav</code>)</h2>
-                  <div class="sub">Upload any MP3, M4A, OGG, FLAC, or WAV — SentryVault automatically trims and converts it into a Tesla-compliant <code>&lt; 1 MB</code> PCM WAV in the drive root.</div>
+                  <h2 style="margin:0;color:#ffffff">Tesla Lock Chime</h2>
+                  <div class="sub" style="margin-top:3px">Auto-converts any audio into a Tesla-ready <code>&lt; 1 MB</code> <code>LockChime.wav</code>.</div>
                 </div>
                 <span id="chimeBadge" class="pill">Not Set</span>
               </div>
 
-              <div id="chimePreviewBox" class="card feature tight between" style="display:none;margin-bottom:14px">
-                <div style="flex:1;min-width:220px">
-                  <div id="chimeMeta" class="sub" style="margin:0 0 6px;color:var(--text)"></div>
+              <div id="chimePreviewBox" style="display:none;background:#1a1a20;border:1px solid rgba(30,215,96,0.25);border-radius:12px;padding:12px 14px;margin-bottom:14px;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+                <div style="flex:1;min-width:200px">
+                  <div id="chimeMeta" style="font-size:0.84rem;color:#ffffff;margin-bottom:8px"></div>
                   <audio id="chimeAudio" controls style="width:100%;max-width:380px;height:36px"></audio>
                 </div>
-                <button class="btn secondary small" onclick="deleteLockChime()">Remove Chime</button>
+                <button type="button" class="ms-chip" style="background:rgba(239,68,68,0.16);color:#f87171" onclick="deleteLockChime()">Remove</button>
               </div>
 
-              <div class="form-grid" style="margin-bottom:14px">
-                <div style="grid-column:1/-1">
-                  <label>Choose Audio File</label>
-                  <input id="chime_file" type="file" accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,.opus" />
+              <input id="chime_file" type="file" accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,.opus" style="display:none" onchange="onChimeFilePicked(this)" />
+              <div class="studio-picker" onclick="document.getElementById('chime_file').click()">
+                <div style="min-width:0;flex:1">
+                  <div id="chimeFileLabel" style="font-size:0.9rem;font-weight:500;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Tap to choose audio file</div>
+                  <div style="font-size:0.76rem;color:#a1a1aa;margin-top:2px">MP3, M4A, WAV, OGG, or FLAC</div>
                 </div>
-                <div><label>Start Offset (seconds)</label><input id="chime_start" type="number" min="0" step="0.5" value="0" /></div>
-                <div><label>Max Duration (seconds, 1–10s)</label><input id="chime_dur" type="number" min="1" max="10" step="0.5" value="5" /></div>
+                <span class="ms-chip active">Browse</span>
               </div>
-              <div class="between">
-                <span id="chimeOut" class="sub" style="margin:0">Tip: 2–5 second clips sound crispest and stay well under Tesla's 1 MB limit.</span>
-                <button id="chimeBtn" class="btn small" onclick="uploadLockChime()">Convert &amp; Queue LockChime.wav</button>
+
+              <div class="studio-2col">
+                <div><label>Start Offset (sec)</label><input id="chime_start" type="number" min="0" step="0.5" value="0" /></div>
+                <div><label>Duration (1–10s)</label><input id="chime_dur" type="number" min="1" max="10" step="0.5" value="5" /></div>
+              </div>
+
+              <div class="between" style="margin-top:14px;gap:10px">
+                <span id="chimeOut" class="sub" style="margin:0;flex:1;min-width:160px">2–5 second clips sound sharpest on Tesla speakers.</span>
+                <button id="chimeBtn" type="button" class="ms-add-pill" onclick="uploadLockChime()">Convert &amp; Save</button>
               </div>
             </div>
 
-            <div class="card">
+            <div class="ms-pl-card">
               <div class="between" style="margin-bottom:12px">
                 <div>
-                  <h2>Tesla LightShow Pair Validator</h2>
-                  <div class="sub">Each show in <code>/LightShow/</code> requires a matching <code>.fseq</code> sequence and <code>.mp3</code> / <code>.wav</code> audio file with the exact same name.</div>
+                  <h2 style="margin:0;color:#ffffff">LightShow Pairs</h2>
+                  <div class="sub" style="margin-top:3px">Validates matching <code>.fseq</code> + <code>.mp3</code>/<code>.wav</code> files in <code>/LightShow/</code>.</div>
                 </div>
-                <div class="row">
-                  <button class="btn secondary small" onclick="loadTeslaStudio()">Refresh</button>
-                  <button class="btn small" onclick="document.getElementById('ls_files').click()">+ Upload LightShow</button>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="ms-chip" onclick="loadTeslaStudio()">Refresh</button>
+                  <button type="button" class="ms-chip active" onclick="document.getElementById('ls_files').click()">+ Upload</button>
                   <input id="ls_files" type="file" multiple accept=".fseq,.mp3,.wav" style="display:none" onchange="uploadLightShowFiles(this.files)" />
                 </div>
               </div>
               <div id="lightShowList"></div>
             </div>
 
-            <div class="card">
+            <div class="ms-pl-card">
               <div class="between" style="margin-bottom:12px">
                 <div>
-                  <h2>Boombox Custom Sounds</h2>
-                  <div class="sub">Staged in <code>/Boombox/</code> (Tesla supports up to 5 custom Boombox clips).</div>
+                  <h2 style="margin:0;color:#ffffff">Boombox Sounds</h2>
+                  <div class="sub" style="margin-top:3px">Up to 5 custom sounds staged in <code>/Boombox/</code>.</div>
                 </div>
-                <div class="row">
+                <div class="row" style="gap:6px">
                   <span id="boomboxCount" class="pill">0 / 5</span>
-                  <button class="btn secondary small" onclick="document.getElementById('bb_files').click()">+ Upload Sound</button>
+                  <button type="button" class="ms-chip active" onclick="document.getElementById('bb_files').click()">+ Upload</button>
                   <input id="bb_files" type="file" multiple accept=".mp3,.wav" style="display:none" onchange="uploadBoomboxFiles(this.files)" />
                 </div>
               </div>
@@ -2305,6 +2367,83 @@
     const ICON_PLUS = '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
     const ICON_CHECK = '<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
     const ICON_PLAY = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    const ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+
+    // ─── In-Browser Audio Preview Player for Downloaded Songs ───
+    let playingTrackKey = null;
+    function initMiniPlayerAudio() {
+      const el = document.getElementById("ytAudioEl");
+      if (!el || el.dataset.bound) return;
+      el.dataset.bound = "1";
+      el.addEventListener("loadedmetadata", () => {
+        document.getElementById("mpScrub").max = el.duration || 100;
+        document.getElementById("mpTime").textContent = `${fmtSec(el.currentTime)} / ${fmtSec(el.duration)}`;
+      });
+      el.addEventListener("timeupdate", () => {
+        document.getElementById("mpScrub").value = el.currentTime || 0;
+        document.getElementById("mpTime").textContent = `${fmtSec(el.currentTime)} / ${fmtSec(el.duration)}`;
+      });
+      el.addEventListener("play", () => {
+        document.getElementById("mpPlayBtn").innerHTML = ICON_PAUSE;
+        document.getElementById("mpPlayBtn").classList.add("playing");
+        renderYTPlaylists();
+      });
+      el.addEventListener("pause", () => {
+        document.getElementById("mpPlayBtn").innerHTML = ICON_PLAY;
+        document.getElementById("mpPlayBtn").classList.remove("playing");
+        renderYTPlaylists();
+      });
+      el.addEventListener("ended", () => {
+        document.getElementById("mpPlayBtn").innerHTML = ICON_PLAY;
+        document.getElementById("mpPlayBtn").classList.remove("playing");
+        renderYTPlaylists();
+      });
+      el.addEventListener("error", () => {
+        showToast("Audio file is already flushed to Tesla USB or still downloading", true);
+        closeMiniPlayer();
+      });
+    }
+    function playDownloadedTrack(plId, vid, title, artist, thumb) {
+      initMiniPlayerAudio();
+      const el = document.getElementById("ytAudioEl");
+      const key = `${plId}:${vid}`;
+      if (playingTrackKey === key && el.src) {
+        if (el.paused) el.play().catch(e => showToast("Playback blocked: " + e.message, true));
+        else el.pause();
+        return;
+      }
+      playingTrackKey = key;
+      document.getElementById("mpTitle").textContent = title || "Track";
+      document.getElementById("mpArtist").textContent = artist || "YouTube Music";
+      const art = document.getElementById("mpArt");
+      if (thumb) { art.src = thumb; art.style.display = "block"; } else { art.style.display = "none"; }
+      document.getElementById("mpPlayBtn").innerHTML = ICON_PAUSE;
+      document.getElementById("ytMiniPlayer").classList.add("open");
+      el.src = `/api/media/yt/playlists/${encodeURIComponent(plId)}/tracks/${encodeURIComponent(vid)}/audio?t=${Date.now()}`;
+      el.play().catch(e => showToast("Could not play track: " + e.message, true));
+      renderYTPlaylists();
+    }
+    function toggleMiniPlayerPlay() {
+      const el = document.getElementById("ytAudioEl");
+      if (!el || !el.src) return;
+      if (el.paused) el.play().catch(() => {}); else el.pause();
+    }
+    function seekMiniPlayer(val) {
+      const el = document.getElementById("ytAudioEl");
+      if (el && el.duration) el.currentTime = parseFloat(val) || 0;
+    }
+    function closeMiniPlayer() {
+      const el = document.getElementById("ytAudioEl");
+      if (el) { el.pause(); el.removeAttribute("src"); el.load(); }
+      playingTrackKey = null;
+      document.getElementById("ytMiniPlayer").classList.remove("open");
+      renderYTPlaylists();
+    }
+    function onChimeFilePicked(inp) {
+      const lbl = document.getElementById("chimeFileLabel");
+      if (inp.files && inp.files.length) lbl.textContent = inp.files[0].name;
+      else lbl.textContent = "Tap to choose audio file";
+    }
 
     function getRecentSearches() {
       try { return JSON.parse(localStorage.getItem("sv-yt-recent") || "[]").slice(0, 6); } catch { return []; }
@@ -2454,7 +2593,7 @@
                 <div class="ms-top-title" title="${escapeHtml(top.title)}">${escapeHtml(top.title)}</div>
                 <div class="ms-top-sub"><span class="ms-top-badge">${top.is_music_only ? 'Studio Song' : 'Track'}</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
                 <div class="ms-top-actions">
-                  <span style="font-size:0.78rem;color:#71717a">Auto-tagged ID3 + 600px art</span>
+                  <span style="font-size:0.8rem;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(top.album && top.album.toLowerCase() !== (top.title||"").toLowerCase() ? top.album : "")}</span>
                   <button id="ytAdd_0" type="button" class="ms-add-pill ${topAdded ? 'added' : ''}" onclick="addSearchResult(0)">${topAdded ? '✓ Added' : '+ Add'}</button>
                 </div>
               </div>
@@ -2532,7 +2671,12 @@
         tracksBox.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No songs yet — search above and tap + to add tracks.</div>';
         return;
       }
+      const audioEl = document.getElementById("ytAudioEl");
       tracksBox.innerHTML = tracks.map(tr => {
+        const key = `${pl.id}:${tr.video_id}`;
+        const canPlay = (tr.status === "ready" || tr.status === "synced") && !!tr.file_rel_path;
+        const isPlaying = playingTrackKey === key && audioEl && !audioEl.paused;
+
         let badge = '<span class="pill warn">Queued</span>';
         if (tr.status === "downloading") {
           const pct = Math.round(tr.progress_pct || 0);
@@ -2541,16 +2685,18 @@
         else if (tr.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (tr.status === "error") badge = `<span class="pill danger" title="${escapeHtml(tr.error||"")}">Failed</span>`;
 
+        const playArgs = `${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"YouTube Music")},${JSON.stringify(tr.thumbnail||"")}`;
         return `<div class="ms-track">
-          <div class="ms-art-wrap">
+          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" onclick='playDownloadedTrack(${playArgs})'` : ""}>
             ${tr.thumbnail ? `<img src="${escapeHtml(tr.thumbnail)}" alt="" loading="lazy" />` : ''}
+            ${canPlay ? `<div class="ms-art-scrim" style="${isPlaying ? 'opacity:1' : ''}">${isPlaying ? ICON_PAUSE : ICON_PLAY}</div>` : ''}
           </div>
           <div class="ms-tmeta">
-            <div class="ms-ttitle" title="${escapeHtml(tr.title)}">${escapeHtml(tr.title)}</div>
+            <div class="ms-ttitle ${isPlaying ? 'added' : ''}" title="${escapeHtml(tr.title)}">${escapeHtml(tr.title)}</div>
             <div class="ms-tsub"><span>${escapeHtml(tr.artist || "YouTube")}</span>${tr.error ? `<span>•</span><span style="color:#f87171">${escapeHtml(tr.error)}</span>` : ""}</div>
           </div>
           <div class="ms-dur">${fmtSec(tr.duration_sec)}</div>
-          ${badge}
+          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Play preview'}" onclick='playDownloadedTrack(${playArgs})'>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
           <button class="icon-btn" title="Edit Song Title & Artist" onclick='openEditTagModal(${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"")})'>${ICON_EDIT}</button>
           ${tr.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryYTTrack('${pl.id}','${tr.video_id}')">${ICON_RETRY}</button>` : ""}
           <button class="icon-btn danger" title="Remove" onclick="removeYTTrack('${pl.id}','${tr.video_id}')">${ICON_TRASH}</button>
@@ -3151,22 +3297,22 @@
         }
 
         const shows = data.light_shows || [];
-        document.getElementById("lightShowList").innerHTML = shows.length ? shows.map(p => `<div class="list-item">
-          <div>
-            <strong>${escapeHtml(p.name)}</strong>
-            <span class="pill ${p.valid?'ok':'warn'}" style="margin-left:6px">${p.valid ? "Valid Pair" : "Incomplete"}</span>
-            <div class="sub">${escapeHtml(p.folder)} · ${p.fseq_file || "no .fseq"} + ${p.audio_file || "no audio"} (${fmtBytes(p.total_bytes)})${p.warning ? " — " + escapeHtml(p.warning) : ""}</div>
+        document.getElementById("lightShowList").innerHTML = shows.length ? shows.map(p => `<div class="ms-track">
+          <div class="ms-tmeta">
+            <div class="ms-ttitle">${escapeHtml(p.name)}</div>
+            <div class="ms-tsub"><span>${escapeHtml(p.fseq_file || "no .fseq")} + ${escapeHtml(p.audio_file || "no audio")}</span><span>•</span><span>${fmtBytes(p.total_bytes)}</span></div>
           </div>
-        </div>`).join("") : '<div class="empty-state">No LightShows staged yet. Upload a matching <code>.fseq</code> + <code>.mp3</code>/<code>.wav</code> pair above.</div>';
+          <span class="pill ${p.valid?'ok':'warn'}" style="${p.valid ? 'background:rgba(30,215,96,0.16);color:#1ed760' : ''}">${p.valid ? "Valid Pair" : "Incomplete"}</span>
+        </div>`).join("") : '<div class="empty-state" style="color:#a1a1aa;padding:20px 10px">No LightShows staged yet. Upload a matching <code>.fseq</code> + <code>.mp3</code>/<code>.wav</code> pair.</div>';
 
         const bb = data.boombox || [];
         const bbPill = document.getElementById("boomboxCount");
         bbPill.textContent = `${bb.length} / 5`;
         bbPill.className = "pill " + (bb.length > 5 ? "warn" : "ok");
-        document.getElementById("boomboxList").innerHTML = bb.length ? bb.map(b => `<div class="list-item">
-          <div><strong>${escapeHtml(b.name)}</strong><div class="sub">${fmtBytes(b.size_bytes)}</div></div>
+        document.getElementById("boomboxList").innerHTML = bb.length ? bb.map(b => `<div class="ms-track">
+          <div class="ms-tmeta"><div class="ms-ttitle">${escapeHtml(b.name)}</div><div class="ms-tsub">${fmtBytes(b.size_bytes)}</div></div>
           <button class="icon-btn danger" onclick="deleteStagedFile('${b.rel_path.replace(/'/g,"\\'")}').then(loadTeslaStudio)">${ICON_TRASH}</button>
-        </div>`).join("") : '<div class="empty-state">No custom Boombox clips staged yet.</div>';
+        </div>`).join("") : '<div class="empty-state" style="color:#a1a1aa;padding:20px 10px">No custom Boombox clips staged yet.</div>';
       } catch (e) { console.error(e); }
     }
     async function uploadLockChime() {
@@ -3183,11 +3329,12 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
         inp.value = "";
+        document.getElementById("chimeFileLabel").textContent = "Tap to choose audio file";
         out.textContent = `Converted LockChime.wav (${fmtBytes(data.size_bytes)}) — ready to sync to car!`;
         showToast("LockChime.wav ready for car!");
         loadTeslaStudio(); loadStatus();
       } catch (e) { out.textContent = e.message; showToast(e.message, true); }
-      finally { btn.disabled = false; btn.textContent = "Convert & Queue LockChime.wav"; }
+      finally { btn.disabled = false; btn.textContent = "Convert & Save"; }
     }
     async function deleteLockChime() {
       if (!confirm("Remove LockChime.wav?")) return;

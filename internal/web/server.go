@@ -149,6 +149,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /api/media/yt/playlists/{id}/tracks/{vid}", s.handleYTEditTrack)
 	s.mux.HandleFunc("DELETE /api/media/yt/playlists/{id}/tracks/{vid}", s.handleYTRemoveTrack)
 	s.mux.HandleFunc("POST /api/media/yt/playlists/{id}/tracks/{vid}/retry", s.handleYTRetryTrack)
+	s.mux.HandleFunc("GET /api/media/yt/playlists/{id}/tracks/{vid}/audio", s.handleYTTrackAudio)
 	s.mux.HandleFunc("POST /api/media/yt/watch/check", s.handleYTCheckWatched)
 	s.mux.HandleFunc("POST /api/media/yt/pause", s.handleYTPause)
 	s.mux.HandleFunc("GET /api/media/abs/state", s.handleABSState)
@@ -783,6 +784,95 @@ func (s *Server) handleYTRetryTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ytGrabber.Wake()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "requeued"})
+}
+
+// handleYTTrackAudio streams a downloaded playlist track with Range support so users can
+// preview grabbed audio directly in the browser to verify the right track was downloaded.
+func (s *Server) handleYTTrackAudio(w http.ResponseWriter, r *http.Request) {
+	if s.ytGrabber == nil {
+		http.Error(w, "YouTube grabber not initialized", http.StatusServiceUnavailable)
+		return
+	}
+	plID := r.PathValue("id")
+	vid := r.PathValue("vid")
+
+	var relPath string
+	for _, pl := range s.ytGrabber.Playlists().List() {
+		if pl.ID != plID {
+			continue
+		}
+		for _, tr := range pl.Tracks {
+			if tr.VideoID == vid {
+				relPath = tr.FileRelPath
+				break
+			}
+		}
+		break
+	}
+	if strings.TrimSpace(relPath) == "" {
+		http.Error(w, "track audio not downloaded yet", http.StatusNotFound)
+		return
+	}
+
+	clean := filepath.Clean(filepath.FromSlash(relPath))
+	if clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		http.Error(w, "invalid audio path", http.StatusBadRequest)
+		return
+	}
+
+	cfg := s.store.Get()
+	roots := []string{cfg.Media.StagingDir}
+	if cfg.Media.MockMediaDir != "" {
+		roots = append(roots, cfg.Media.MockMediaDir)
+	}
+	if cfg.Media.MountPoint != "" {
+		roots = append(roots, cfg.Media.MountPoint)
+	}
+
+	var fullPath string
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		cand := filepath.Join(root, clean)
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			fullPath = cand
+			break
+		}
+	}
+	if fullPath == "" {
+		http.Error(w, "audio file not currently accessible (may already be flushed to Tesla USB)", http.StatusNotFound)
+		return
+	}
+
+	f, err := os.Open(fullPath)
+	if err != nil {
+		http.Error(w, "cannot open audio file", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.Error(w, "stat failed", http.StatusInternalServerError)
+		return
+	}
+
+	switch strings.ToLower(filepath.Ext(fullPath)) {
+	case ".mp3":
+		w.Header().Set("Content-Type", "audio/mpeg")
+	case ".m4a", ".mp4":
+		w.Header().Set("Content-Type", "audio/mp4")
+	case ".opus", ".ogg":
+		w.Header().Set("Content-Type", "audio/ogg")
+	case ".flac":
+		w.Header().Set("Content-Type", "audio/flac")
+	case ".wav":
+		w.Header().Set("Content-Type", "audio/wav")
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, filepath.Base(fullPath), st.ModTime(), f)
 }
 
 func (s *Server) handleYTCheckWatched(w http.ResponseWriter, r *http.Request) {

@@ -360,4 +360,28 @@ func TestWebServerEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(manBody), `"standalone"`) {
 		t.Fatalf("unexpected manifest response: status=%d body=%s", resp.StatusCode, string(manBody))
 	}
+
+	// 12. Grabbed YouTube Track Audio Preview Streaming
+	pl, err := plStore.CreatePlaylist("PreviewTest", "mp3", "192K", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = plStore.AddTracks(pl.ID, []media.SearchResult{{VideoID: "vid12345678", Title: "Test Song", Artist: "Tester"}})
+	relAudio := "Playlists/PreviewTest/01 - Tester - Test Song.mp3"
+	absAudio := filepath.Join(store.Get().Media.StagingDir, filepath.FromSlash(relAudio))
+	if err := os.MkdirAll(filepath.Dir(absAudio), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(absAudio, []byte("ID3mockmp3bytes"), 0o644)
+	_ = plStore.SetTrackState(pl.ID, "vid12345678", media.TrackReady, relAudio, "")
+
+	resp, err = http.Get(ts.URL + "/api/media/yt/playlists/" + pl.ID + "/tracks/vid12345678/audio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	audioBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(audioBytes) != "ID3mockmp3bytes" {
+		t.Fatalf("unexpected track audio preview: status=%d ct=%q body=%q", resp.StatusCode, resp.Header.Get("Content-Type"), string(audioBytes))
+	}
 }
