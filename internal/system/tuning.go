@@ -12,8 +12,16 @@ import (
 )
 
 type Telemetry struct {
-	CPUTempC float64 `json:"cpu_temp_c"`
-	UDCState string  `json:"udc_state"` // "configured", "not attached", "suspended", "mock"
+	CPUTempC              float64  `json:"cpu_temp_c"`
+	UDCState              string   `json:"udc_state"` // "configured", "not attached", "suspended", "mock"
+	ThrottleHex           string   `json:"throttle_hex,omitempty"`
+	UnderVoltageNow       bool     `json:"under_voltage_now"`
+	UnderVoltageOccurred  bool     `json:"under_voltage_occurred"`
+	ThrottledNow          bool     `json:"throttled_now"`
+	ThrottledOccurred     bool     `json:"throttled_occurred"`
+	SoftTempLimitNow      bool     `json:"soft_temp_limit_now"`
+	SoftTempLimitOccurred bool     `json:"soft_temp_limit_occurred"`
+	HealthWarnings        []string `json:"health_warnings,omitempty"`
 }
 
 type LEDPattern string
@@ -55,18 +63,86 @@ func ApplyPiZero2WTuning(ctx context.Context) []string {
 	return notes
 }
 
-// ReadTelemetry reads live Pi CPU temperature and USB Device Controller enumeration state.
+// ReadTelemetry reads live Pi CPU temperature, USB Device Controller enumeration state,
+// and Raspberry Pi firmware power/thermal throttling flags (detects bad Tesla USB cables!).
 func ReadTelemetry(mockMode bool) Telemetry {
 	if mockMode || runtime.GOOS != "linux" {
 		return Telemetry{
-			CPUTempC: 44.5,
-			UDCState: "configured",
+			CPUTempC:    44.5,
+			UDCState:    "configured",
+			ThrottleHex: "0x0",
 		}
 	}
-	return Telemetry{
+	t := Telemetry{
 		CPUTempC: readCPUTempC(),
 		UDCState: readUDCState(),
 	}
+	if mask, ok := readThrottleMask(); ok {
+		DecodeThrottleFlags(mask, &t)
+	}
+	if t.CPUTempC >= 75 && !t.SoftTempLimitNow && !t.ThrottledNow {
+		t.HealthWarnings = append(t.HealthWarnings, "High glovebox CPU temperature ("+strconv.FormatFloat(t.CPUTempC, 'f', 1, 64)+"°C)")
+	}
+	return t
+}
+
+// ParseThrottledMask parses either sysfs hex ("50005", "0x50005") or vcgencmd output ("throttled=0x50005").
+func ParseThrottledMask(raw string) (uint32, bool) {
+	s := strings.TrimSpace(raw)
+	if idx := strings.LastIndex(s, "="); idx >= 0 {
+		s = strings.TrimSpace(s[idx+1:])
+	}
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
+	if s == "" {
+		return 0, false
+	}
+	val, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(val), true
+}
+
+// DecodeThrottleFlags decodes the Raspberry Pi firmware get_throttled bitmask into actionable health alerts.
+func DecodeThrottleFlags(mask uint32, t *Telemetry) {
+	t.ThrottleHex = "0x" + strconv.FormatUint(uint64(mask), 16)
+	t.UnderVoltageNow = (mask & 0x1) != 0
+	t.ThrottledNow = (mask & (0x2 | 0x4)) != 0
+	t.SoftTempLimitNow = (mask & 0x8) != 0
+	t.UnderVoltageOccurred = (mask & 0x10000) != 0
+	t.ThrottledOccurred = (mask & (0x20000 | 0x40000)) != 0
+	t.SoftTempLimitOccurred = (mask & 0x80000) != 0
+
+	switch {
+	case t.UnderVoltageNow:
+		t.HealthWarnings = append(t.HealthWarnings, "Under-voltage active (<4.63V) — replace your micro-USB data cable with a shorter, thicker cable.")
+	case t.UnderVoltageOccurred:
+		t.HealthWarnings = append(t.HealthWarnings, "Under-voltage occurred since boot — check your Tesla USB cable or port power.")
+	}
+	switch {
+	case t.ThrottledNow || t.SoftTempLimitNow:
+		t.HealthWarnings = append(t.HealthWarnings, "CPU thermal throttling active — glovebox temperature is elevated.")
+	case t.ThrottledOccurred || t.SoftTempLimitOccurred:
+		t.HealthWarnings = append(t.HealthWarnings, "Thermal throttling occurred earlier this boot.")
+	}
+}
+
+func readThrottleMask() (uint32, bool) {
+	sysPaths := []string{
+		"/sys/devices/platform/soc/soc:firmware/get_throttled",
+		"/sys/devices/platform/soc/soc:firmware/raspberrypi-hwmon/hwmon/hwmon0/in0_lcrit_alarm",
+	}
+	if raw, err := os.ReadFile(sysPaths[0]); err == nil {
+		if m, ok := ParseThrottledMask(string(raw)); ok {
+			return m, true
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "vcgencmd", "get_throttled").CombinedOutput(); err == nil {
+		return ParseThrottledMask(string(out))
+	}
+	return 0, false
 }
 
 func readCPUTempC() float64 {

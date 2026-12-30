@@ -672,9 +672,18 @@
               <span id="gadgetPill" class="pill">USB: —</span>
               <span id="mountPill" class="pill">Image: —</span>
               <span id="udcPill" class="pill">Link: —</span>
+              <span id="powerPill" class="pill ok">Power: OK</span>
               <span id="mockBadge" class="pill warn" style="display:none">Mock Mode</span>
             </div>
             <div id="lastErrBox" class="sub" style="color:#d65c7a;display:none;margin:0"></div>
+          </div>
+
+          <div id="healthAlertCard" class="card tight" style="display:none;border:1px solid rgba(255,59,48,0.45)">
+            <div class="between">
+              <strong style="color:#ff6b6b">Hardware / USB Cable Health Warning</strong>
+              <span id="healthMaskPill" class="pill danger"></span>
+            </div>
+            <div id="healthAlertBody" class="sub" style="margin-top:6px;color:var(--text)"></div>
           </div>
 
           <div id="progressCard" class="card tight" style="display:none">
@@ -761,6 +770,20 @@
                 </div>
               </div>
               <div id="viewerNotice" class="sub" style="margin-top:8px"></div>
+              <div id="viewerMetaBar" class="card feature tight between" style="display:none;margin:12px 0 0;padding:12px 14px">
+                <div class="row" style="gap:12px">
+                  <img id="viewerThumbImg" alt="Event thumbnail" style="width:84px;height:48px;object-fit:cover;border-radius:8px;display:none;background:#111" />
+                  <div>
+                    <div id="viewerEventTitle" style="font-weight:480"></div>
+                    <div id="viewerEventLoc" class="sub" style="margin:2px 0 0"></div>
+                  </div>
+                </div>
+                <div class="row">
+                  <a id="viewerMapBtn" href="#" target="_blank" rel="noopener" class="btn secondary small" style="display:none">Open in Maps</a>
+                  <button class="btn secondary small" onclick="exportCurrentClip('zip')">Share 4-Cam ZIP</button>
+                  <button id="exportGridBtn" class="btn small" onclick="exportCurrentClip('grid')">Export 2×2 MP4</button>
+                </div>
+              </div>
               <div class="row" style="margin-top:14px">
                 <button id="vPlayBtn" class="btn small" onclick="toggleViewerPlay()">Play</button>
                 <input id="vScrub" type="range" min="0" max="60" value="0" step="0.2" style="flex:1" oninput="scrubViewer(this.value)" />
@@ -783,8 +806,8 @@
               </div>
               <div style="overflow-x:auto">
                 <table>
-                  <thead><tr><th>Time</th><th>Type</th><th>Trigger</th><th>Location</th><th>Size</th><th>Destinations</th></tr></thead>
-                  <tbody id="eventsBody"><tr><td colspan="6" class="sub">No events recorded yet.</td></tr></tbody>
+                  <thead><tr><th>Preview</th><th>Time</th><th>Type</th><th>Trigger</th><th>Location</th><th>Size</th><th>Destinations</th></tr></thead>
+                  <tbody id="eventsBody"><tr><td colspan="7" class="sub">No events recorded yet.</td></tr></tbody>
                 </table>
               </div>
             </div>
@@ -804,6 +827,7 @@
           <div class="seg-bar">
             <button class="seg-btn active" onclick="switchSub('media','yt',this)">YouTube Music</button>
             <button class="seg-btn" onclick="switchSub('media','abs',this)">Audiobookshelf</button>
+            <button class="seg-btn" onclick="switchSub('media','tesla',this)">Lock Chime &amp; LightShow</button>
             <button class="seg-btn" onclick="switchSub('media','upload',this)">Upload &amp; Servers</button>
           </div>
 
@@ -894,6 +918,70 @@
                 <span class="sub" style="margin:0">Organized in <code>/Audiobooks/Author/Book/</code></span>
               </div>
               <div id="absQueueList"></div>
+            </div>
+          </div>
+
+          <!-- SUB: LOCK CHIME, BOOMBOX & LIGHTSHOW -->
+          <div id="sub-media-tesla" class="subview">
+            <div class="card">
+              <div class="between" style="margin-bottom:12px">
+                <div>
+                  <h2>Custom Tesla Lock Chime (<code>LockChime.wav</code>)</h2>
+                  <div class="sub">Upload any MP3, M4A, OGG, FLAC, or WAV — SentryVault automatically trims and converts it into a Tesla-compliant <code>&lt; 1 MB</code> PCM WAV in the drive root.</div>
+                </div>
+                <span id="chimeBadge" class="pill">Not Set</span>
+              </div>
+
+              <div id="chimePreviewBox" class="card feature tight between" style="display:none;margin-bottom:14px">
+                <div style="flex:1;min-width:220px">
+                  <div id="chimeMeta" class="sub" style="margin:0 0 6px;color:var(--text)"></div>
+                  <audio id="chimeAudio" controls style="width:100%;max-width:380px;height:36px"></audio>
+                </div>
+                <button class="btn secondary small" onclick="deleteLockChime()">Remove Chime</button>
+              </div>
+
+              <div class="form-grid" style="margin-bottom:14px">
+                <div style="grid-column:1/-1">
+                  <label>Choose Audio File</label>
+                  <input id="chime_file" type="file" accept=".mp3,.m4a,.wav,.ogg,.flac,.aac,.opus" />
+                </div>
+                <div><label>Start Offset (seconds)</label><input id="chime_start" type="number" min="0" step="0.5" value="0" /></div>
+                <div><label>Max Duration (seconds, 1–10s)</label><input id="chime_dur" type="number" min="1" max="10" step="0.5" value="5" /></div>
+              </div>
+              <div class="between">
+                <span id="chimeOut" class="sub" style="margin:0">Tip: 2–5 second clips sound crispest and stay well under Tesla's 1 MB limit.</span>
+                <button id="chimeBtn" class="btn small" onclick="uploadLockChime()">Convert &amp; Queue LockChime.wav</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="between" style="margin-bottom:12px">
+                <div>
+                  <h2>Tesla LightShow Pair Validator</h2>
+                  <div class="sub">Each show in <code>/LightShow/</code> requires a matching <code>.fseq</code> sequence and <code>.mp3</code> / <code>.wav</code> audio file with the exact same name.</div>
+                </div>
+                <div class="row">
+                  <button class="btn secondary small" onclick="loadTeslaStudio()">Refresh</button>
+                  <button class="btn small" onclick="document.getElementById('ls_files').click()">+ Upload LightShow</button>
+                  <input id="ls_files" type="file" multiple accept=".fseq,.mp3,.wav" style="display:none" onchange="uploadLightShowFiles(this.files)" />
+                </div>
+              </div>
+              <div id="lightShowList"></div>
+            </div>
+
+            <div class="card">
+              <div class="between" style="margin-bottom:12px">
+                <div>
+                  <h2>Boombox Custom Sounds</h2>
+                  <div class="sub">Staged in <code>/Boombox/</code> (Tesla supports up to 5 custom Boombox clips).</div>
+                </div>
+                <div class="row">
+                  <span id="boomboxCount" class="pill">0 / 5</span>
+                  <button class="btn secondary small" onclick="document.getElementById('bb_files').click()">+ Upload Sound</button>
+                  <input id="bb_files" type="file" multiple accept=".mp3,.wav" style="display:none" onchange="uploadBoomboxFiles(this.files)" />
+                </div>
+              </div>
+              <div id="boomboxList"></div>
             </div>
           </div>
 
@@ -1053,6 +1141,38 @@
 
           <!-- SUB: DIAGNOSTICS -->
           <div id="sub-settings-diag" class="subview">
+            <div class="card">
+              <div class="between" style="margin-bottom:12px">
+                <div>
+                  <h2>Hardware Power, Cable &amp; SD Card Health</h2>
+                  <div class="sub">Monitors Raspberry Pi under-voltage throttling (catches bad Tesla USB cables), thermal state, and lifetime SD sync/repair stats.</div>
+                </div>
+                <span id="diagHealthBadge" class="pill ok">Healthy</span>
+              </div>
+              <div class="stat-grid" style="margin-bottom:0">
+                <div class="stat-card" style="padding:14px">
+                  <div class="eyebrow">USB Power / Cable</div>
+                  <div id="diagPowerVal" class="stat-val sm">OK</div>
+                  <div id="diagPowerSub" class="sub">Flags: 0x0</div>
+                </div>
+                <div class="stat-card" style="padding:14px">
+                  <div class="eyebrow">CPU Thermal</div>
+                  <div id="diagTempVal" class="stat-val sm">—</div>
+                  <div id="diagTempSub" class="sub">Normal range</div>
+                </div>
+                <div class="stat-card" style="padding:14px">
+                  <div class="eyebrow">Lifetime Backed Up</div>
+                  <div id="diagLifeVal" class="stat-val sm">0 B</div>
+                  <div id="diagLifeSub" class="sub">0 sync cycles</div>
+                </div>
+                <div class="stat-card" style="padding:14px">
+                  <div class="eyebrow">FSCK / Corrupt Stubs</div>
+                  <div id="diagFsckVal" class="stat-val sm">0</div>
+                  <div id="diagFsckSub" class="sub">No repairs needed</div>
+                </div>
+              </div>
+            </div>
+
             <div class="card">
               <div class="between" style="margin-bottom:12px">
                 <div>
@@ -1330,7 +1450,7 @@
         btn.classList.add("active");
         document.getElementById("sec-" + activeSection).classList.add("active");
         if (activeSection === "dashcam") { loadViewerEvents(); loadEvents(); }
-        if (activeSection === "media") { loadYTPlaylists(); loadABSState(); loadStagedMedia(); }
+        if (activeSection === "media") { loadYTPlaylists(); loadABSState(); loadStagedMedia(); loadTeslaStudio(); }
         if (activeSection === "settings") { loadLogs(); loadYtDlpStatus(); }
       });
     });
@@ -1344,6 +1464,7 @@
       if (sub === "events") loadEvents();
       if (sub === "diag") { loadLogs(); loadYtDlpStatus(); }
       if (sub === "abs") loadABSState();
+      if (sub === "tesla") loadTeslaStudio();
       if (sub === "upload") loadStagedMedia();
     }
 
@@ -1476,6 +1597,42 @@
         document.getElementById("mountPill").textContent = s.image_mounted ? "Mounted" : (s.snapshot_mode ? "Live Snapshot" : "Idle");
         document.getElementById("udcPill").textContent = "Link: " + (s.telemetry?.udc_state || "—");
         document.getElementById("pauseBtn").textContent = s.paused ? "Resume Auto-Sync" : "Pause Auto-Sync";
+
+        // Hardware power/cable & SD health telemetry
+        const tel = s.telemetry || {}, hlth = s.health || {};
+        const warns = tel.health_warnings || [];
+        const powerPill = document.getElementById("powerPill");
+        if (tel.under_voltage_now || tel.under_voltage_occurred) {
+          powerPill.textContent = tel.under_voltage_now ? "Under-Voltage!" : "Power Dip Seen";
+          powerPill.className = "pill danger";
+        } else if (tel.throttled_now || tel.soft_temp_limit_now) {
+          powerPill.textContent = "Thermal Throttle";
+          powerPill.className = "pill warn";
+        } else {
+          powerPill.textContent = "Power: OK";
+          powerPill.className = "pill ok";
+        }
+        const alertCard = document.getElementById("healthAlertCard");
+        if (warns.length > 0) {
+          alertCard.style.display = "block";
+          document.getElementById("healthMaskPill").textContent = tel.throttle_hex || "WARN";
+          document.getElementById("healthAlertBody").innerHTML = warns.map(w => `• ${escapeHtml(w)}`).join("<br>");
+        } else {
+          alertCard.style.display = "none";
+        }
+        const diagBadge = document.getElementById("diagHealthBadge");
+        if (diagBadge) {
+          diagBadge.textContent = warns.length ? `${warns.length} Warning(s)` : "Healthy";
+          diagBadge.className = "pill " + (warns.length ? "danger" : "ok");
+          document.getElementById("diagPowerVal").textContent = tel.under_voltage_now ? "Under-Voltage" : (tel.under_voltage_occurred ? "Dip Seen" : "Stable 5V");
+          document.getElementById("diagPowerSub").textContent = "Throttle mask: " + (tel.throttle_hex || "0x0");
+          document.getElementById("diagTempVal").textContent = tel.cpu_temp_c ? tel.cpu_temp_c.toFixed(1) + "°C" : "—";
+          document.getElementById("diagTempSub").textContent = tel.throttled_now ? "Throttling active!" : (tel.throttled_occurred ? "Throttled earlier" : "Normal range");
+          document.getElementById("diagLifeVal").textContent = fmtBytes(hlth.total_bytes_uploaded || 0);
+          document.getElementById("diagLifeSub").textContent = `${hlth.total_sync_runs || 0} sync runs · ${hlth.total_events_synced || 0} clips`;
+          document.getElementById("diagFsckVal").textContent = String(hlth.fsck_repairs_count || 0);
+          document.getElementById("diagFsckSub").textContent = hlth.last_fsck_at ? ("Last: " + fmtTime(hlth.last_fsck_at)) : "No repairs needed";
+        }
 
         const errBox = document.getElementById("lastErrBox");
         errBox.style.display = s.last_error ? "block" : "none";
@@ -2073,29 +2230,158 @@
 
     async function loadEvents() {
       const evs = await api("/api/events");
-      document.getElementById("eventsBody").innerHTML = evs.length ? evs.map(ev => `<tr>
-        <td>${fmtTime(ev.event_time)}</td>
-        <td><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${ev.folder_type}</span></td>
-        <td>${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${ev.camera})`:""}</td>
-        <td>${escapeHtml([ev.street,ev.city].filter(Boolean).join(", ")||"—")}</td>
-        <td>${ev.clip_count} (${fmtBytes(ev.total_bytes)})</td>
-        <td>${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
-      </tr>`).join("") : '<tr><td colspan="6" class="sub">No events scanned yet.</td></tr>';
+      document.getElementById("eventsBody").innerHTML = evs.length ? evs.map(ev => {
+        const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+        const mapHref = (ev.est_lat && ev.est_lon) ? `https://maps.google.com/?q=${encodeURIComponent(ev.est_lat + "," + ev.est_lon)}` : "";
+        const locCell = `${escapeHtml(loc || "—")}${mapHref ? ` <a href="${mapHref}" target="_blank" rel="noopener" class="pill accent" style="text-decoration:none;margin-left:4px">Map</a>` : ""}`;
+        const thumbCell = ev.has_thumb
+          ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" style="width:60px;height:34px;object-fit:cover;border-radius:6px;display:block;background:#111" onerror="this.style.display='none'" />`
+          : `<span class="sub">—</span>`;
+        return `<tr>
+          <td>${thumbCell}</td>
+          <td>${fmtTime(ev.event_time)}</td>
+          <td><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${ev.folder_type}</span></td>
+          <td>${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${ev.camera})`:""}</td>
+          <td>${locCell}</td>
+          <td>${ev.clip_count} (${fmtBytes(ev.total_bytes)})</td>
+          <td>${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
+        </tr>`;
+      }).join("") : '<tr><td colspan="7" class="sub">No events scanned yet.</td></tr>';
     }
     async function loadViewerEvents() {
       const data = await api("/api/viewer/events");
       viewerEvents = data.events || [];
       const sel = document.getElementById("v_event");
       document.getElementById("viewerNotice").textContent = !data.available ? data.reason : (viewerEvents.length ? `${viewerEvents.length} event(s) ready` : "No events in snapshot yet.");
-      if (!viewerEvents.length) { sel.innerHTML = '<option value="">No events</option>'; document.getElementById("v_segment").innerHTML = ""; return; }
+      if (!viewerEvents.length) {
+        sel.innerHTML = '<option value="">No events</option>';
+        document.getElementById("v_segment").innerHTML = "";
+        document.getElementById("viewerMetaBar").style.display = "none";
+        return;
+      }
       sel.innerHTML = viewerEvents.map((ev,i) => `<option value="${i}">${ev.event_time} · ${ev.folder_type} · ${ev.reason}</option>`).join("");
       selectViewerEvent();
     }
     async function refreshViewerSnapshot() { try { await api("/api/viewer/refresh", { method: "POST" }); showToast("Snapshot refreshed"); loadViewerEvents(); loadStatus(); } catch (e) { showToast(e.message, true); } }
     function selectViewerEvent() {
       const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];
+      const bar = document.getElementById("viewerMetaBar");
+      if (ev) {
+        bar.style.display = "flex";
+        document.getElementById("viewerEventTitle").textContent = `${ev.reason} · ${ev.camera}`;
+        const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+        document.getElementById("viewerEventLoc").textContent = `${ev.event_time}${loc ? " · " + loc : ""}`;
+        const thumb = document.getElementById("viewerThumbImg");
+        if (ev.has_thumb) {
+          thumb.src = `/api/viewer/thumb?key=${encodeURIComponent(ev.key)}`;
+          thumb.style.display = "block";
+        } else {
+          thumb.style.display = "none";
+        }
+        const mapBtn = document.getElementById("viewerMapBtn");
+        if (ev.map_url) { mapBtn.href = ev.map_url; mapBtn.style.display = "inline-flex"; }
+        else { mapBtn.style.display = "none"; }
+      } else {
+        bar.style.display = "none";
+      }
       document.getElementById("v_segment").innerHTML = ev?.segments?.length ? ev.segments.map((s,i)=>`<option value="${i}">Segment ${i+1} · ${s.timestamp}</option>`).join("") : "";
       loadViewerSegment();
+    }
+    function exportCurrentClip(mode) {
+      const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];
+      const seg = ev?.segments?.[parseInt(document.getElementById("v_segment").value,10)];
+      if (!ev || !seg) { showToast("Select a clip segment first", true); return; }
+      const url = `/api/viewer/export?key=${encodeURIComponent(ev.key)}&segment=${encodeURIComponent(seg.timestamp)}&mode=${encodeURIComponent(mode)}`;
+      if (mode === "grid") showToast("Rendering 2×2 composite MP4 via ffmpeg — download will start shortly...");
+      window.location.href = url;
+    }
+
+    // ─── Tesla Lock Chime, Boombox & LightShow Studio ───
+    async function loadTeslaStudio() {
+      try {
+        const data = await api("/api/media/tesla/state");
+        const ch = data.lock_chime || {};
+        const badge = document.getElementById("chimeBadge");
+        const box = document.getElementById("chimePreviewBox");
+        if (ch.configured) {
+          badge.textContent = ch.valid ? (ch.pending_sync ? "Queued for Car" : "Active") : "Invalid";
+          badge.className = "pill " + (ch.valid ? (ch.pending_sync ? "accent" : "ok") : "danger");
+          box.style.display = "flex";
+          document.getElementById("chimeMeta").textContent = `LockChime.wav · ${fmtBytes(ch.size_bytes)} / ${fmtBytes(ch.max_bytes)}${ch.warning ? " · " + ch.warning : ""}`;
+          document.getElementById("chimeAudio").src = `/api/media/lockchime/audio?t=${Date.now()}`;
+        } else {
+          badge.textContent = "Not Set";
+          badge.className = "pill";
+          box.style.display = "none";
+        }
+
+        const shows = data.light_shows || [];
+        document.getElementById("lightShowList").innerHTML = shows.length ? shows.map(p => `<div class="list-item">
+          <div>
+            <strong>${escapeHtml(p.name)}</strong>
+            <span class="pill ${p.valid?'ok':'warn'}" style="margin-left:6px">${p.valid ? "Valid Pair" : "Incomplete"}</span>
+            <div class="sub">${escapeHtml(p.folder)} · ${p.fseq_file || "no .fseq"} + ${p.audio_file || "no audio"} (${fmtBytes(p.total_bytes)})${p.warning ? " — " + escapeHtml(p.warning) : ""}</div>
+          </div>
+        </div>`).join("") : '<div class="empty-state">No LightShows staged yet. Upload a matching <code>.fseq</code> + <code>.mp3</code>/<code>.wav</code> pair above.</div>';
+
+        const bb = data.boombox || [];
+        const bbPill = document.getElementById("boomboxCount");
+        bbPill.textContent = `${bb.length} / 5`;
+        bbPill.className = "pill " + (bb.length > 5 ? "warn" : "ok");
+        document.getElementById("boomboxList").innerHTML = bb.length ? bb.map(b => `<div class="list-item">
+          <div><strong>${escapeHtml(b.name)}</strong><div class="sub">${fmtBytes(b.size_bytes)}</div></div>
+          <button class="icon-btn danger" onclick="deleteStagedFile('${b.rel_path.replace(/'/g,"\\'")}').then(loadTeslaStudio)">${ICON_TRASH}</button>
+        </div>`).join("") : '<div class="empty-state">No custom Boombox clips staged yet.</div>';
+      } catch (e) { console.error(e); }
+    }
+    async function uploadLockChime() {
+      const inp = document.getElementById("chime_file");
+      if (!inp.files || !inp.files.length) { showToast("Choose an audio file first", true); return; }
+      const btn = document.getElementById("chimeBtn"), out = document.getElementById("chimeOut");
+      btn.disabled = true; btn.textContent = "Converting..."; out.textContent = "Converting & sizing under 1 MB via ffmpeg...";
+      try {
+        const fd = new FormData();
+        fd.append("file", inp.files[0]);
+        fd.append("start_sec", document.getElementById("chime_start").value || "0");
+        fd.append("duration_sec", document.getElementById("chime_dur").value || "5");
+        const res = await fetch("/api/media/lockchime", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        inp.value = "";
+        out.textContent = `Converted LockChime.wav (${fmtBytes(data.size_bytes)}) — ready to sync to car!`;
+        showToast("LockChime.wav ready for car!");
+        loadTeslaStudio(); loadStatus();
+      } catch (e) { out.textContent = e.message; showToast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "Convert & Queue LockChime.wav"; }
+    }
+    async function deleteLockChime() {
+      if (!confirm("Remove LockChime.wav?")) return;
+      try { await api("/api/media/lockchime", { method: "DELETE" }); showToast("Lock chime removed"); loadTeslaStudio(); loadStatus(); }
+      catch (e) { showToast(e.message, true); }
+    }
+    async function uploadLightShowFiles(files) {
+      if (!files || !files.length) return;
+      const fd = new FormData(); fd.append("category", "LightShow");
+      for (const f of files) fd.append("files", f);
+      try {
+        const res = await fetch("/api/media/upload", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        showToast(`Staged ${data.uploaded?.length || files.length} LightShow file(s)`);
+        loadTeslaStudio(); loadStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function uploadBoomboxFiles(files) {
+      if (!files || !files.length) return;
+      const fd = new FormData(); fd.append("category", "Boombox");
+      for (const f of files) fd.append("files", f);
+      try {
+        const res = await fetch("/api/media/upload", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        showToast(`Staged ${data.uploaded?.length || files.length} Boombox sound(s)`);
+        loadTeslaStudio(); loadStatus();
+      } catch (e) { showToast(e.message, true); }
     }
     function loadViewerSegment() {
       const ev = viewerEvents[parseInt(document.getElementById("v_event").value,10)];

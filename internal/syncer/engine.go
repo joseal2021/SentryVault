@@ -46,6 +46,7 @@ type StatusSnapshot struct {
 	StagedMediaCount int                `json:"staged_media_count"`
 	SnapshotMode     bool               `json:"snapshot_mode"`
 	Telemetry        system.Telemetry   `json:"telemetry"`
+	Health           state.HealthStats  `json:"health"`
 	WiFi             wifi.Status        `json:"wifi"`
 	ImageUsage       storage.UsageStats `json:"image_usage"`
 	MediaUsage       storage.UsageStats `json:"media_usage"`
@@ -369,6 +370,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 		StagedMediaCount: stagedCount,
 		SnapshotMode:     snapMode,
 		Telemetry:        system.ReadTelemetry(cfg.Device.MockMode),
+		Health:           e.ledger.Health(),
 		WiFi:             e.wifiStatus,
 		ImageUsage:       e.imageUsage,
 		MediaUsage:       e.mediaUsage,
@@ -497,6 +499,7 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 		} else {
 			if cleaned := storage.CleanMountJunk(mountDir); cleaned > 0 {
 				e.logger.Info("storage", "Cleaned %d fsck/corrupt stub artifact(s) from TeslaCam image", cleaned)
+				_ = e.ledger.RecordFSCKCleanup(cleaned)
 			}
 
 			if !useZeroDowntime {

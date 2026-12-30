@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -301,5 +302,51 @@ func TestWebServerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 after disabling auth, got %d", resp.StatusCode)
+	}
+
+	// 9. Viewer thumbnail + 4-angle ZIP export
+	mediaRoot := filepath.Join(dir, "media")
+	evDir := filepath.Join(mediaRoot, "TeslaCam", "SentryClips", "2026-12-30_10-00-00")
+	if err := os.MkdirAll(evDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(evDir, "event.json"), []byte(`{"timestamp":"2026-12-30T10:00:05","city":"Palo Alto","street":"Page Mill Rd","est_lat":"37.41","est_lon":"-122.14","reason":"sentry_aware_accel","camera":"0"}`), 0o644)
+	_ = os.WriteFile(filepath.Join(evDir, "thumb.png"), []byte("\x89PNG\r\n\x1a\nfake"), 0o644)
+	_ = os.WriteFile(filepath.Join(evDir, "2026-12-30_10-00-00-front.mp4"), make([]byte, 150*1024), 0o644)
+	sm := storage.NewSnapshotManager(dir, "", "vfat")
+	sm.SetMockViewerRoot(mediaRoot)
+	eng.SetSnapshots(sm)
+
+	resp, err = http.Get(ts.URL + "/api/viewer/thumb?key=SentryClips/2026-12-30_10-00-00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on viewer thumb, got %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/api/viewer/export?key=SentryClips/2026-12-30_10-00-00&mode=zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportZip, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "application/zip") {
+		t.Fatalf("unexpected viewer export zip response: status=%d", resp.StatusCode)
+	}
+	if _, err := zip.NewReader(bytes.NewReader(exportZip), int64(len(exportZip))); err != nil {
+		t.Fatalf("invalid viewer export zip: %v", err)
+	}
+
+	// 10. Tesla Lock Chime & LightShow studio state endpoint
+	resp, err = http.Get(ts.URL + "/api/media/tesla/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	teslaBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(teslaBody), "lock_chime") {
+		t.Fatalf("unexpected tesla studio state: status=%d body=%s", resp.StatusCode, string(teslaBody))
 	}
 }

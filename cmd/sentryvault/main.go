@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"os"
 	"os/signal"
@@ -226,5 +230,27 @@ func seedMockMediaIfEmpty(mediaDir string, logger *logging.RingLogger) {
 }`), 0o644)
 	_ = os.WriteFile(filepath.Join(sentryDir, "2026-12-27_14-30-00-front.mp4"), make([]byte, 256*1024), 0o644)
 	_ = os.WriteFile(filepath.Join(sentryDir, "2026-12-27_14-30-00-left_repeater.mp4"), make([]byte, 256*1024), 0o644)
+	// Generate a clean mock Sentry thumb.png so Dashboard & Event Ledger previews work immediately
+	img := image.NewRGBA(image.Rect(0, 0, 160, 90))
+	for y := 0; y < 90; y++ {
+		for x := 0; x < 160; x++ {
+			img.Set(x, y, color.RGBA{R: 28, G: 32, B: 48, A: 255})
+		}
+	}
+	for y := 25; y < 65; y++ {
+		for x := 60; x < 100; x++ {
+			dx, dy := x-80, y-45
+			d2 := dx*dx + dy*dy
+			if d2 <= 18*18 && d2 >= 13*13 {
+				img.Set(x, y, color.RGBA{R: 154, G: 156, B: 168, A: 255})
+			} else if d2 <= 10*10 {
+				img.Set(x, y, color.RGBA{R: 255, G: 59, B: 48, A: 255})
+			}
+		}
+	}
+	var pngBuf bytes.Buffer
+	if png.Encode(&pngBuf, img) == nil {
+		_ = os.WriteFile(filepath.Join(sentryDir, "thumb.png"), pngBuf.Bytes(), 0o644)
+	}
 	logger.Info("mock", "Seeded sample Sentry clip in %s", sentryDir)
 }

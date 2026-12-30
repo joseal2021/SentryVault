@@ -57,7 +57,7 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 ### Dashcam & Cloud Backup
 - **Dual-LUN USB Mass Storage (`dwc2` ConfigFS):** Exposes `TESLACAM` (Read-Write) on LUN 0 and `TESLAMEDIA` (Read-Only to Tesla) on LUN 1 simultaneously.
 - **Zero-Downtime XFS Reflink Snapshots:** Takes instant copy-on-write snapshots on XFS `/data` partitions so your Tesla keeps recording while backups upload.
-- **Corruption & Power-Loss Protection:** Monitors Linux `file-storage` write-idle state, runs `fsck`, guarantees USB re-attach via `defer`, uses atomic `write → fsync → rename` state files, and includes a Read-Only RootFS OverlayFS helper (`ro-rootfs.sh`).
+- **Corruption, USB Cable & SD Card Health Monitor:** Monitors Linux `file-storage` write-idle state, Pi `get_throttled` under-voltage & thermal flags (catches weak Tesla USB cables), `fsck` repair counters, lifetime backup stats, atomic state persistence, and Read-Only RootFS (`ro-rootfs.sh`).
 - **Multi-Destination `rclone` Engine:** Back up to **SMB/NAS**, **SFTP**, **Google Drive**, **S3 / R2 / B2 / MinIO**, or any **custom `rclone` backend** simultaneously with per-destination folder filters (`SentryClips`, `SavedClips`, `RecentClips`).
 - **Smart Auto-Pruning:** Reclaims space by age or capacity threshold while refusing to delete any clip that hasn't been verified uploaded.
 
@@ -65,10 +65,10 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 <td width="50%" valign="top">
 
 ### Media Studios, Viewer & Appliance UX
-- **4-Camera Synced Dashcam Viewer:** Watch synchronized Front, Rear, Left, and Right Tesla angles in the browser with pure-Go MP4 `ctts` atom patching.
-- **YouTube Music Search & Auto-Grab Studio:** Search songs or subscribe to YouTube playlists directly from the dashboard—automatically cleans titles into proper `Artist` / `Title` ID3v2.3 tags and embeds 600×600 square cover art for Tesla's media player.
-- **Audiobookshelf Auto-Grab Studio:** Browse your Audiobookshelf library on a visual cover shelf and sync books into `Author/Series/Book` folders with embedded cover art.
-- **More Media Sources:** Drag-and-drop direct uploads (`.mp3`, `.m4a`, `.m4b`, `.flac`, `.ogg`, `.wav`, `.fseq` LightShow), Cloud/NAS mirror, Navidrome/Subsonic playlists, and Podcast RSS feeds.
+- **4-Camera Viewer, Thumbnails, Maps & 1-Click Share Clip:** Browse events with Tesla's `thumb.png` previews and GPS Google Maps links, stream synchronized 4-angle video (pure-Go MP4 `ctts` patching), and export an instant **4-Cam Share ZIP** or **`ffmpeg` 2×2 composite MP4**.
+- **YouTube Music & Audiobookshelf Auto-Grab Studios:** Search songs or subscribe to YouTube playlists with clean `Artist`/`Title` ID3v2.3 tags + 600×600 cover art, and browse/sync Audiobookshelf books into `Author/Series/Book` folders with embedded covers.
+- **Tesla Lock Chime, Boombox & LightShow Studio:** Drop any audio file to auto-trim & convert into a Tesla-compliant `< 1 MB` **`LockChime.wav`** with in-browser preview, validate `.fseq` + audio LightShow pairs, and manage up to 5 Boombox clips.
+- **More Media Sources:** Direct drag-and-drop uploads, Cloud/NAS mirror, Navidrome/Subsonic playlists, and Podcast RSS feeds.
 - **First-Boot Wi-Fi Captive Portal & Security:** Broadcasts `SentryVault-Setup` on first boot (with rollback on bad credentials and `brcmfmac` Wi-Fi watchdog), optional **Dashboard Password / PIN** lock (PBKDF2-HMAC-SHA256 + `HttpOnly` sessions), and 1-click **Sanitized Diagnostic ZIP** export.
 - **SHA-256 Verified 1-Click OTA & `yt-dlp` Updates:** Updates both SentryVault and `/data/bin/yt-dlp` atomically from GitHub Releases with SHA-256 verification right inside **Settings → Diagnostics & Logs** (persists even under Read-Only RootFS).
 

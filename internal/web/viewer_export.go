@@ -1,0 +1,296 @@
+package web
+
+import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"sentryvault/internal/media"
+	"sentryvault/internal/storage"
+)
+
+func buildGoogleMapsURL(lat, lon string) string {
+	lat = strings.TrimSpace(lat)
+	lon = strings.TrimSpace(lon)
+	if lat == "" || lon == "" {
+		return ""
+	}
+	if _, err := strconv.ParseFloat(lat, 64); err != nil {
+		return ""
+	}
+	if _, err := strconv.ParseFloat(lon, 64); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("https://maps.google.com/?q=%s,%s", lat, lon)
+}
+
+func (s *Server) resolveViewerEventDir(rawKey string) (string, string, error) {
+	sm := s.engine.Snapshots()
+	if sm == nil || sm.ViewerRoot() == "" {
+		return "", "", fmt.Errorf("no active snapshot mounted")
+	}
+	key := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rawKey)))
+	if key == "" || key == "." || strings.HasPrefix(key, "..") || filepath.IsAbs(key) {
+		return "", "", fmt.Errorf("invalid event key")
+	}
+	base := filepath.Join(sm.ViewerRoot(), "TeslaCam")
+	eventDir := filepath.Join(base, key)
+	relCheck, err := filepath.Rel(base, eventDir)
+	if err != nil || strings.HasPrefix(relCheck, "..") {
+		return "", "", fmt.Errorf("forbidden path")
+	}
+	st, err := os.Stat(eventDir)
+	if err != nil || !st.IsDir() {
+		return "", "", fmt.Errorf("event not found")
+	}
+	return eventDir, filepath.Base(eventDir), nil
+}
+
+// handleViewerThumb serves Tesla's thumb.png preview image for a Sentry/Saved event.
+func (s *Server) handleViewerThumb(w http.ResponseWriter, r *http.Request) {
+	eventDir, _, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	thumbPath := filepath.Join(eventDir, "thumb.png")
+	f, err := os.Open(thumbPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	http.ServeContent(w, r, "thumb.png", info.ModTime(), f)
+}
+
+// handleViewerExport exports a Sentry/Saved clip segment for easy sharing:
+//   - mode=zip   : instant zero-CPU ZIP bundle of all 4 camera angles + event.json + thumb.png
+//   - mode=grid  : ffmpeg 2x2 composite MP4 (Front / Rear / Left / Right) ready to text/share
+//   - mode=angle : single camera angle MP4 (ctts-patched for mobile/browser playback)
+func (s *Server) handleViewerExport(w http.ResponseWriter, r *http.Request) {
+	eventDir, eventName, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	groups, err := storage.ListEventCameraGroups(eventDir)
+	if err != nil || len(groups) == 0 {
+		writeError(w, http.StatusNotFound, "no playable camera segments in this event")
+		return
+	}
+
+	segTS := strings.TrimSpace(r.URL.Query().Get("segment"))
+	chosen := groups[len(groups)-1]
+	if segTS != "" {
+		for _, g := range groups {
+			if g.Timestamp == segTS {
+				chosen = g
+				break
+			}
+		}
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+	if mode == "" {
+		mode = "zip"
+	}
+
+	switch mode {
+	case "zip":
+		s.exportSegmentZIP(w, eventDir, eventName, chosen)
+	case "angle":
+		angle := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("angle")))
+		if angle == "" {
+			angle = "front"
+		}
+		fname := chosen.Angles[angle]
+		if fname == "" {
+			writeError(w, http.StatusNotFound, "camera angle not available for this segment")
+			return
+		}
+		s.exportSingleAngle(w, r, filepath.Join(eventDir, fname), fname)
+	case "grid":
+		s.exportGridMP4(w, r, eventDir, chosen)
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported export mode (use zip, grid, or angle)")
+	}
+}
+
+func (s *Server) exportSegmentZIP(w http.ResponseWriter, eventDir, eventName string, seg storage.CameraGroup) {
+	filename := fmt.Sprintf("sentryvault-%s-%s.zip", sanitizeExportToken(eventName), sanitizeExportToken(seg.Timestamp))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	w.Header().Set("Cache-Control", "no-store")
+
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	addStoredFile := func(srcPath, zipName string) {
+		f, err := os.Open(srcPath)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return
+		}
+		fh, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return
+		}
+		fh.Name = zipName
+		// MP4 and PNG are already compressed; Store avoids CPU load on Pi Zero 2 W
+		fh.Method = zip.Store
+		fw, err := zw.CreateHeader(fh)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(fw, f)
+	}
+
+	for _, angle := range []string{"front", "back", "left_repeater", "right_repeater"} {
+		if fname := seg.Angles[angle]; fname != "" {
+			addStoredFile(filepath.Join(eventDir, fname), fname)
+		}
+	}
+	addStoredFile(filepath.Join(eventDir, "event.json"), "event.json")
+	addStoredFile(filepath.Join(eventDir, "thumb.png"), "thumb.png")
+}
+
+func (s *Server) exportSingleAngle(w http.ResponseWriter, r *http.Request, fullPath, fname string) {
+	f, err := os.Open(fullPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "video not found")
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	patched, err := media.NewCTTSPatchingReader(f)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fname))
+	http.ServeContent(w, r, fname, info.ModTime(), patched)
+}
+
+func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir string, seg storage.CameraGroup) {
+	cfg := s.store.Get()
+	ffmpegBin := strings.TrimSpace(cfg.Media.FFmpegBinary)
+	if ffmpegBin == "" {
+		ffmpegBin = "ffmpeg"
+	}
+	if _, err := exec.LookPath(ffmpegBin); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "ffmpeg is not installed — use ZIP download instead")
+		return
+	}
+
+	tmpDir, err := os.MkdirTemp("", "sentryvault-grid-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+	outPath := filepath.Join(tmpDir, "grid.mp4")
+
+	angles := []string{"front", "back", "left_repeater", "right_repeater"}
+	args := []string{"-y", "-hide_banner", "-loglevel", "error"}
+	var filterParts []string
+	var inputCount int
+
+	for i, a := range angles {
+		if fname := seg.Angles[a]; fname != "" {
+			args = append(args, "-i", filepath.Join(eventDir, fname))
+			inputCount++
+			if a == "front" {
+				filterParts = append(filterParts, fmt.Sprintf("[%d:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, i))
+			} else {
+				// Mirror rear/repeater cameras just like Tesla's in-car viewer
+				filterParts = append(filterParts, fmt.Sprintf("[%d:v]hflip,scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, i))
+			}
+		} else {
+			args = append(args, "-f", "lavfi", "-i", "color=c=black:s=640x480:r=24")
+			filterParts = append(filterParts, fmt.Sprintf("[%d:v]setsar=1[v%d]", i, i))
+		}
+	}
+	if inputCount == 0 {
+		writeError(w, http.StatusNotFound, "no video streams found")
+		return
+	}
+
+	filterParts = append(filterParts, "[v0][v1]hstack=inputs=2[top];[v2][v3]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]")
+	args = append(args,
+		"-filter_complex", strings.Join(filterParts, ";"),
+		"-map", "[out]",
+		"-an",
+		"-shortest",
+		"-c:v", "libx264",
+		"-preset", "ultrafast",
+		"-crf", "26",
+		"-pix_fmt", "yuv420p",
+		"-movflags", "+faststart",
+		outPath,
+	)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, ffmpegBin, args...).CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeError(w, http.StatusBadGateway, "2x2 composite export failed: "+msg)
+		return
+	}
+
+	f, err := os.Open(outPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	dlName := fmt.Sprintf("sentryvault-2x2-%s.mp4", sanitizeExportToken(seg.Timestamp))
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dlName))
+	http.ServeContent(w, r, dlName, info.ModTime(), f)
+}
+
+func sanitizeExportToken(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "clip"
+	}
+	return b.String()
+}

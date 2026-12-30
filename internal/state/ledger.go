@@ -54,9 +54,19 @@ type SyncRun struct {
 	Error         string    `json:"error,omitempty"`
 }
 
+type HealthStats struct {
+	TotalSyncRuns      int        `json:"total_sync_runs"`
+	TotalEventsSynced  int        `json:"total_events_synced"`
+	TotalBytesUploaded int64      `json:"total_bytes_uploaded"`
+	TotalBytesPruned   int64      `json:"total_bytes_pruned"`
+	FSCKRepairsCount   int        `json:"fsck_repairs_count"`
+	LastFSCKAt         *time.Time `json:"last_fsck_at,omitempty"`
+}
+
 type ledgerData struct {
 	Events   map[string]*EventRecord `json:"events"`
 	SyncRuns []SyncRun               `json:"sync_runs"`
+	Health   HealthStats             `json:"health"`
 }
 
 // Ledger persists synced TeslaCam event metadata, per-destination receipts,
@@ -198,7 +208,36 @@ func (l *Ledger) RecordSyncRun(run SyncRun) error {
 	if len(l.data.SyncRuns) > maxSyncRunHistory {
 		l.data.SyncRuns = l.data.SyncRuns[:maxSyncRunHistory]
 	}
+	l.data.Health.TotalSyncRuns++
+	l.data.Health.TotalEventsSynced += run.EventsSynced
+	l.data.Health.TotalBytesUploaded += run.BytesUploaded
+	l.data.Health.TotalBytesPruned += run.BytesPruned
 	return l.saveLocked()
+}
+
+// RecordFSCKCleanup records fsck recovery artifacts or corrupt truncated MP4 stubs cleaned on mount.
+func (l *Ledger) RecordFSCKCleanup(count int) error {
+	if count <= 0 {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now().UTC()
+	l.data.Health.FSCKRepairsCount += count
+	l.data.Health.LastFSCKAt = &now
+	return l.saveLocked()
+}
+
+// Health returns lifetime SD card / sync endurance & fsck repair counters.
+func (l *Ledger) Health() HealthStats {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	cp := l.data.Health
+	if cp.LastFSCKAt != nil {
+		t := *cp.LastFSCKAt
+		cp.LastFSCKAt = &t
+	}
+	return cp
 }
 
 func (l *Ledger) ListEvents(limit int) []EventRecord {

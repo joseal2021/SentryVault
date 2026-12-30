@@ -132,9 +132,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/viewer/events", s.handleViewerEvents)
 	s.mux.HandleFunc("POST /api/viewer/refresh", s.handleViewerRefresh)
 	s.mux.HandleFunc("GET /api/viewer/video", s.handleViewerVideo)
+	s.mux.HandleFunc("GET /api/viewer/thumb", s.handleViewerThumb)
+	s.mux.HandleFunc("GET /api/viewer/export", s.handleViewerExport)
 	s.mux.HandleFunc("GET /api/media/staging", s.handleListStagedMedia)
 	s.mux.HandleFunc("POST /api/media/upload", s.handleUploadMedia)
 	s.mux.HandleFunc("DELETE /api/media/staging", s.handleDeleteStagedMedia)
+	s.mux.HandleFunc("GET /api/media/tesla/state", s.handleTeslaStudioState)
+	s.mux.HandleFunc("POST /api/media/lockchime", s.handleLockChimeUpload)
+	s.mux.HandleFunc("GET /api/media/lockchime/audio", s.handleLockChimeAudio)
+	s.mux.HandleFunc("DELETE /api/media/lockchime", s.handleLockChimeDelete)
 	s.mux.HandleFunc("POST /api/media/yt/search", s.handleYTSearch)
 	s.mux.HandleFunc("GET /api/media/yt/playlists", s.handleYTListPlaylists)
 	s.mux.HandleFunc("POST /api/media/yt/playlists", s.handleYTCreatePlaylist)
@@ -455,6 +461,10 @@ type viewerEventDTO struct {
 	EventTime  string                `json:"event_time"`
 	City       string                `json:"city,omitempty"`
 	Street     string                `json:"street,omitempty"`
+	EstLat     string                `json:"est_lat,omitempty"`
+	EstLon     string                `json:"est_lon,omitempty"`
+	MapURL     string                `json:"map_url,omitempty"`
+	HasThumb   bool                  `json:"has_thumb"`
 	Reason     string                `json:"reason"`
 	Camera     string                `json:"camera"`
 	TotalBytes int64                 `json:"total_bytes"`
@@ -492,6 +502,10 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 			EventTime:  ev.EventTime.Format("2006-01-02 15:04:05 UTC"),
 			City:       ev.City,
 			Street:     ev.Street,
+			EstLat:     ev.EstLat,
+			EstLon:     ev.EstLon,
+			MapURL:     buildGoogleMapsURL(ev.EstLat, ev.EstLon),
+			HasThumb:   ev.ThumbPath != "",
 			Reason:     storage.ReasonLabel(ev.Reason),
 			Camera:     storage.CameraLabel(ev.Camera),
 			TotalBytes: ev.TotalBytes,
