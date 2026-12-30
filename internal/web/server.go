@@ -636,14 +636,19 @@ func (s *Server) handleYTSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Query string `json:"query"`
-		Limit int    `json:"limit"`
+		Query     string `json:"query"`
+		Limit     int    `json:"limit"`
+		MusicOnly *bool  `json:"music_only"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid search JSON")
 		return
 	}
-	results, mockFallback, err := s.ytGrabber.Search(r.Context(), body.Query, body.Limit)
+	musicOnly := true
+	if body.MusicOnly != nil {
+		musicOnly = *body.MusicOnly
+	}
+	results, mockFallback, err := s.ytGrabber.SearchWithOptions(r.Context(), body.Query, body.Limit, musicOnly)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return

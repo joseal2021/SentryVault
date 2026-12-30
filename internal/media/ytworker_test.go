@@ -54,7 +54,7 @@ func TestYTPlaylistStoreAndMockAutoGrab(t *testing.T) {
 	}
 
 	grabber := NewYTAutoGrabber(cfgStore, plStore, logging.NewRingLogger(50, io.Discard))
-	results, mockUsed, err := grabber.Search(context.Background(), "Midnight City", 5)
+	results, mockUsed, err := grabber.SearchWithOptions(context.Background(), "Midnight City", 5, false)
 	if err != nil || len(results) == 0 || !mockUsed {
 		t.Fatalf("mock search failed: err=%v mockUsed=%v", err, mockUsed)
 	}

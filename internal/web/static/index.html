@@ -1300,6 +1300,7 @@
                   <select id="ytTargetPlaylist" class="ms-pl-select" title="Target Car Playlist" onchange="onTargetPlaylistChanged(this.value)"></select>
                 </form>
                 <div class="ms-chips" id="msCategoryChips">
+                  <button type="button" id="msMusicOnlyChip" class="ms-chip" style="background:rgba(30,215,96,0.18);color:#1ed760;border:1px solid rgba(30,215,96,0.4)" onclick="toggleMusicOnlyMode()" title="Prefer YouTube Music studio tracks (no music video dialogues)">♪ Studio Audio Only</button>
                   <button type="button" class="ms-chip active" data-cat="all" onclick="setMusicCategory('all',this)">All</button>
                   <button type="button" class="ms-chip" data-cat="songs" onclick="setMusicCategory('songs',this)">Songs</button>
                   <button type="button" class="ms-chip" data-cat="artists" onclick="setMusicCategory('artists',this)">Artists</button>
@@ -2271,7 +2272,26 @@
 
     // ─── YouTube Music Studio (Spotify / YT Music Search & Selection UI) ───
     let ytPlaylists = [], ytGrabPaused = false, activePlaylistId = null, lastYTSearchResults = [];
-    let msCategory = "all", msDebounceTimer = null, msKbIndex = -1, msSearchSeq = 0;
+    let msCategory = "all", msMusicOnly = true, msDebounceTimer = null, msKbIndex = -1, msSearchSeq = 0;
+
+    function toggleMusicOnlyMode() {
+      msMusicOnly = !msMusicOnly;
+      const chip = document.getElementById("msMusicOnlyChip");
+      if (chip) {
+        if (msMusicOnly) {
+          chip.textContent = "♪ Studio Audio Only";
+          chip.style.background = "rgba(30,215,96,0.18)";
+          chip.style.color = "#1ed760";
+          chip.style.border = "1px solid rgba(30,215,96,0.4)";
+        } else {
+          chip.textContent = "▶ Include Videos";
+          chip.style.background = "#242427";
+          chip.style.color = "#e4e4e7";
+          chip.style.border = "1px solid transparent";
+        }
+      }
+      if (document.getElementById("ytQuery").value.trim()) searchYouTube(false);
+    }
     const MS_MOODS = [
       { label: "Night Drive", sub: "Synth & chill", q: "Night drive synthwave playlist", bg: "linear-gradient(135deg,#312e81,#1e1b4b)", glyph: "🌙" },
       { label: "Chill Lo-Fi", sub: "Smooth beats", q: "Chill lofi hip hop beats", bg: "linear-gradient(135deg,#0f766e,#115e59)", glyph: "☕" },
@@ -2395,6 +2415,7 @@
     }
     function renderMusicTrackRow(r, i, addedSet) {
       const isAdded = addedSet.has(r.video_id);
+      const albumPart = r.album && r.album.toLowerCase() !== (r.title || "").toLowerCase() ? `<span>•</span><span>${escapeHtml(r.album)}</span>` : "";
       return `<div class="ms-track ${i === msKbIndex ? 'kb-active' : ''}" data-ms-idx="${i}">
         <div class="ms-art-wrap">
           ${r.thumbnail ? `<img src="${escapeHtml(r.thumbnail)}" alt="" loading="lazy" />` : ''}
@@ -2402,7 +2423,7 @@
         </div>
         <div class="ms-tmeta">
           <div class="ms-ttitle ${isAdded ? 'added' : ''}" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</div>
-          <div class="ms-tsub"><span>${escapeHtml(r.artist || "YouTube")}</span></div>
+          <div class="ms-tsub"><span>${escapeHtml(r.artist || "YouTube")}</span>${albumPart}</div>
         </div>
         <div class="ms-dur">${fmtSec(r.duration_sec)}</div>
         <button id="ytAdd_${i}" type="button" class="ms-sel-btn ${isAdded ? 'selected' : ''}" title="${isAdded ? 'Added to playlist' : 'Add to playlist'}" onclick="addSearchResult(${i})">${isAdded ? ICON_CHECK : ICON_PLUS}</button>
@@ -2431,7 +2452,7 @@
               <div class="ms-top-card ${msKbIndex === 0 ? 'kb-active' : ''}" data-ms-idx="0">
                 ${top.thumbnail ? `<img class="ms-top-art" src="${escapeHtml(top.thumbnail)}" alt="" />` : '<div class="ms-top-art"></div>'}
                 <div class="ms-top-title" title="${escapeHtml(top.title)}">${escapeHtml(top.title)}</div>
-                <div class="ms-top-sub"><span class="ms-top-badge">Song</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
+                <div class="ms-top-sub"><span class="ms-top-badge">${top.is_music_only ? 'Studio Song' : 'Track'}</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
                 <div class="ms-top-actions">
                   <span style="font-size:0.78rem;color:#71717a">Auto-tagged ID3 + 600px art</span>
                   <button id="ytAdd_0" type="button" class="ms-add-pill ${topAdded ? 'added' : ''}" onclick="addSearchResult(0)">${topAdded ? '✓ Added' : '+ Add'}</button>
@@ -2557,7 +2578,7 @@
       if (!rawQ) return;
       const isUrl = /^https?:\/\//i.test(rawQ);
       let q = rawQ;
-      if (!isUrl && msCategory !== "all") {
+      if (!isUrl && !msMusicOnly && msCategory !== "all") {
         const hint = { songs: "official audio", artists: "artist top songs", albums: "full album", playlists: "playlist" }[msCategory];
         if (hint && !rawQ.toLowerCase().includes(hint.split(" ")[0])) q = rawQ + " " + hint;
       }
@@ -2567,12 +2588,12 @@
       msKbIndex = -1;
       renderMusicSkeletons();
       try {
-        const data = await api("/api/media/yt/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ query: q, limit: isUrl ? 200 : 12 }) });
+        const data = await api("/api/media/yt/search", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ query: q, limit: isUrl ? 200 : 12, music_only: msMusicOnly }) });
         if (seq !== msSearchSeq) return;
         lastYTSearchResults = data.results || [];
         document.getElementById("ytResultsCount").textContent = data.mock_fallback
           ? `Demo results (${lastYTSearchResults.length}) · update yt-dlp in Settings for live YouTube search`
-          : `${lastYTSearchResults.length} results for "${rawQ}"`;
+          : `${lastYTSearchResults.length} ${msMusicOnly ? "studio song" : "video"} results for "${rawQ}"`;
         renderMusicSearchResults(lastYTSearchResults);
       } catch (e) {
         if (seq !== msSearchSeq) return;

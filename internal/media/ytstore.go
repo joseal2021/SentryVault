@@ -26,9 +26,11 @@ type SearchResult struct {
 	VideoID     string `json:"video_id"`
 	Title       string `json:"title"`
 	Artist      string `json:"artist"`
+	Album       string `json:"album,omitempty"`
 	DurationSec int    `json:"duration_sec"`
 	Thumbnail   string `json:"thumbnail"`
 	URL         string `json:"url"`
+	IsMusicOnly bool   `json:"is_music_only,omitempty"`
 }
 
 type PlaylistTrack struct {

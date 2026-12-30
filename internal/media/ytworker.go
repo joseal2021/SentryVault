@@ -94,9 +94,17 @@ func (g *YTAutoGrabber) Start(ctx context.Context) {
 	}()
 }
 
-// Search queries YouTube via `yt-dlp --flat-playlist --dump-json` for songs, artists,
-// albums, or direct YouTube video/playlist URLs. Returns (results, usedMockFallback, err).
+// Search queries YouTube (defaulting to regular/playlist mode for URLs, or YouTube Music
+// Songs-only when called via SearchWithOptions with musicOnly=true).
 func (g *YTAutoGrabber) Search(ctx context.Context, query string, limit int) ([]SearchResult, bool, error) {
+	return g.SearchWithOptions(ctx, query, limit, true)
+}
+
+// SearchWithOptions queries YouTube Music's Songs-only API first when musicOnly is true
+// (returning pure studio audio tracks without music-video intro dialogues/skits),
+// falling back seamlessly to yt-dlp when searching direct URLs, when musicOnly is false,
+// or if the YouTube Music API is unreachable.
+func (g *YTAutoGrabber) SearchWithOptions(ctx context.Context, query string, limit int, musicOnly bool) ([]SearchResult, bool, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, false, errors.New("search query is required")
@@ -109,7 +117,14 @@ func (g *YTAutoGrabber) Search(ctx context.Context, query string, limit int) ([]
 		}
 	} else {
 		if limit <= 0 || limit > 25 {
-			limit = 10
+			limit = 12
+		}
+	}
+
+	// Fast path: Pure YouTube Music Songs-only search (studio audio, exact artist/album, square 600px art)
+	if !isURL && musicOnly {
+		if songs, err := SearchYouTubeMusicSongs(ctx, nil, "", query, limit); err == nil && len(songs) > 0 {
+			return songs, false, nil
 		}
 	}
 
@@ -126,7 +141,11 @@ func (g *YTAutoGrabber) Search(ctx context.Context, query string, limit int) ([]
 
 	target := query
 	if !isURL {
-		target = fmt.Sprintf("ytsearch%d:%s", limit, query)
+		if musicOnly {
+			target = fmt.Sprintf("ytsearch%d:%s official audio", limit, query)
+		} else {
+			target = fmt.Sprintf("ytsearch%d:%s", limit, query)
+		}
 	}
 
 	timeout := 25 * time.Second
@@ -152,7 +171,11 @@ func (g *YTAutoGrabber) Search(ctx context.Context, query string, limit int) ([]
 		return nil, false, fmt.Errorf("yt-dlp search failed: %w", err)
 	}
 
-	return ParseYtDlpFlatJSON(string(out)), false, nil
+	parsed := ParseYtDlpFlatJSON(string(out))
+	if !isURL && musicOnly {
+		parsed = RankMusicOnlyResults(parsed)
+	}
+	return parsed, false, nil
 }
 
 // CheckWatchedPlaylists checks every playlist that has an AutoWatchURL linked and automatically
@@ -362,14 +385,18 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 
 func (g *YTAutoGrabber) fetchSquareSongCover(ctx context.Context, ffmpegBin, destDir, videoID, thumbURL string) string {
 	candidates := []string{}
+	// Prefer official square YouTube Music studio cover art first when available
+	if strings.Contains(thumbURL, "googleusercontent.com") {
+		candidates = append(candidates, UpgradeYTMusicThumbURL(thumbURL))
+	}
 	if len(videoID) == 11 {
 		candidates = append(candidates,
 			fmt.Sprintf("https://i.ytimg.com/vi/%s/maxresdefault.jpg", videoID),
 			fmt.Sprintf("https://i.ytimg.com/vi/%s/hqdefault.jpg", videoID),
 		)
 	}
-	if strings.TrimSpace(thumbURL) != "" {
-		candidates = append(candidates, strings.TrimSpace(thumbURL))
+	if u := strings.TrimSpace(thumbURL); u != "" && !strings.Contains(u, "googleusercontent.com") {
+		candidates = append(candidates, u)
 	}
 	if len(candidates) == 0 {
 		return ""
