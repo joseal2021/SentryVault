@@ -22,7 +22,7 @@ import (
 	"sentryvault/internal/wifi"
 )
 
-//go:embed static/index.html static/setup.html
+//go:embed static/index.html static/setup.html static/icon.png
 var staticFS embed.FS
 
 type Server struct {
@@ -162,6 +162,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/media/abs/check", s.handleABSCheck)
 	s.mux.HandleFunc("GET /setup", s.handleSetupPage)
 	s.mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
+	s.mux.HandleFunc("GET /apple-touch-icon.png", s.handleAppIcon)
+	s.mux.HandleFunc("GET /apple-touch-icon-precomposed.png", s.handleAppIcon)
+	s.mux.HandleFunc("GET /favicon.ico", s.handleAppIcon)
 	s.mux.HandleFunc("GET /api/wifi/setup", s.handleWiFiSetupState)
 	s.mux.HandleFunc("POST /api/wifi/scan", s.handleWiFiScan)
 	s.mux.HandleFunc("POST /api/wifi/connect", s.handleWiFiConnect)
@@ -171,6 +174,18 @@ func (s *Server) routes() {
 	sub, _ := fs.Sub(staticFS, "static")
 	fileServer := http.FileServer(http.FS(sub))
 	s.mux.Handle("GET /", fileServer)
+}
+
+func (s *Server) handleAppIcon(w http.ResponseWriter, _ *http.Request) {
+	raw, err := staticFS.ReadFile("static/icon.png")
+	if err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (s *Server) handleManifest(w http.ResponseWriter, _ *http.Request) {
@@ -190,9 +205,9 @@ func (s *Server) handleManifest(w http.ResponseWriter, _ *http.Request) {
 		"theme_color":      "#171721",
 		"icons": []map[string]any{
 			{
-				"src":     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23171721'/%3E%3Ccircle cx='64' cy='64' r='42' fill='none' stroke='%239A9CA8' stroke-width='10'/%3E%3Ccircle cx='64' cy='64' r='26' fill='%23FF3B30'/%3E%3C/svg%3E",
-				"sizes":   "any",
-				"type":    "image/svg+xml",
+				"src":     "/icon.png",
+				"sizes":   "512x512",
+				"type":    "image/png",
 				"purpose": "any maskable",
 			},
 		},

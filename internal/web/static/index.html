@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="SentryVault" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23171721'/%3E%3Ccircle cx='64' cy='64' r='42' fill='none' stroke='%239A9CA8' stroke-width='10'/%3E%3Ccircle cx='64' cy='64' r='26' fill='%23FF3B30'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" sizes="512x512" href="/apple-touch-icon.png" />
   <title>SentryVault — TeslaCam &amp; Media</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='24' fill='none' stroke='%238E8E93' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='15.5' fill='%23FF3B30'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/png" href="/icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
@@ -173,17 +173,20 @@
       letter-spacing: 0.015em;
     }
     .brand-icon {
-      width: 32px; height: 32px;
-      border-radius: var(--r-full);
-      background: rgba(255, 255, 255, 0.05);
+      position: relative;
+      width: 30px; height: 30px;
+      border-radius: 8px;
       display: grid; place-items: center; flex-shrink: 0;
     }
-    .brand-sentry { width: 26px; height: 26px; display: block; }
-    .brand-sentry .sentry-ring { stroke: #9a9ca8; }
-    .brand-dot { fill: #ff3b30; transition: fill 0.2s; }
-    .brand-dot.syncing { fill: var(--primary); transform-origin: 32px 32px; animation: pulse 1.2s infinite; }
-    .brand-dot.error { fill: #e88ca0; }
-    .brand-dot.paused { fill: var(--slate); }
+    .brand-logo { width: 30px; height: 30px; border-radius: 8px; display: block; object-fit: cover; }
+    .brand-dot {
+      position: absolute; right: -3px; bottom: -3px;
+      width: 10px; height: 10px; border-radius: 9999px;
+      background: #22c55e; border: 2px solid var(--night); transition: background 0.2s;
+    }
+    .brand-dot.syncing { background: var(--primary); animation: pulse 1.2s infinite; }
+    .brand-dot.error { background: #ff3b30; }
+    .brand-dot.paused { background: var(--slate); }
     .tesla-lockup { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
     .tesla-lockup svg { display: block; }
     .tesla-lockup .sep { width: 1px; height: 14px; background: var(--divider); }
@@ -1005,11 +1008,9 @@
     <!-- ─── Fixed Mercury Night Sidebar ─── -->
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-icon" title="Sentry Mode Status">
-          <svg class="brand-sentry" viewBox="0 0 64 64" fill="none">
-            <circle class="sentry-ring" cx="32" cy="32" r="24" stroke-width="6"/>
-            <circle id="statusDot" class="brand-dot" cx="32" cy="32" r="15.5"/>
-          </svg>
+        <span class="brand-icon" title="SentryVault Status">
+          <img class="brand-logo" src="/icon.png" alt="SentryVault" />
+          <span id="statusDot" class="brand-dot"></span>
         </span>
         <span id="deviceTitle">SentryVault</span>
       </div>
