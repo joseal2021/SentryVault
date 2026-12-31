@@ -145,8 +145,8 @@ func TestABSAutoGrabberBrowseLoginAndDownload(t *testing.T) {
 		t.Fatalf("expected audiobook downloaded to ABSReady, got %+v", absStore.ListBooks())
 	}
 
-	ch1 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "01 - Chapter1.m4b")
-	ch2 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "02 - Chapter2.m4b")
+	ch1 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "01 - Chapter1.m4a")
+	ch2 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "02 - Chapter2.m4a")
 	cov := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "cover.jpg")
 	if _, err := os.Stat(ch1); err != nil {
 		t.Fatalf("missing zero-padded chapter 1 at %s: %v", ch1, err)

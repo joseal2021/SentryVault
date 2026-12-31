@@ -306,7 +306,8 @@ func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags Au
 			args = append(args, "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)")
 		}
 	} else {
-		args = append(args, "-map", "0", "-c", "copy")
+		// Copy audio + existing artwork while skipping non-audio chapter/data tracks (e.g. bin_data)
+		args = append(args, "-map", "0:a", "-map", "0:v?", "-c", "copy")
 	}
 
 	if tags.Title != "" {
@@ -334,9 +335,15 @@ func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags Au
 		}
 		args = append(args, "-metadata", "track="+trackVal)
 	}
-	// ID3v2.3 is universally supported by Tesla MCU & automotive head units
+	// ID3v2.3 is universally supported by Tesla MCU & automotive head units;
+	// +faststart places MP4 moov atom at file start for fast Tesla USB scanning & seeking.
 	if ext == ".mp3" {
 		args = append(args, "-id3v2_version", "3")
+	} else if ext == ".m4a" || ext == ".m4b" || ext == ".mp4" {
+		args = append(args, "-movflags", "+faststart")
+		if ext == ".m4b" {
+			args = append(args, "-f", "ipod")
+		}
 	}
 	args = append(args, tmpFile)
 

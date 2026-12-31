@@ -1553,6 +1553,10 @@
                     <div><div class="switch-title">Auto-grab selected Collection</div><div class="switch-desc">Downloads every audiobook added to the chosen shelf above.</div></div>
                     <label class="switch"><input type="checkbox" id="abs_auto_col" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
                   </div>
+                  <div class="switch-row">
+                    <div><div class="switch-title">Split single-file books into chapters</div><div class="switch-desc">Losslessly splits long .m4a/.m4b books into chapter tracks and renames .m4b → .m4a for Tesla.</div></div>
+                    <label class="switch"><input type="checkbox" id="abs_split_ch" checked onchange="saveABSSettings(false)" /><span class="slider"></span></label>
+                  </div>
                 </div>
 
                 <div id="absConnectedPanel" style="display:none">
@@ -2923,6 +2927,7 @@
         if (!document.getElementById("abs_token").value && absConn.api_key) document.getElementById("abs_token").value = absConn.api_key;
         document.getElementById("abs_auto_inprog").checked = !!absConn.auto_grab_in_progress;
         document.getElementById("abs_auto_col").checked = !!absConn.auto_grab_collection;
+        document.getElementById("abs_split_ch").checked = absConn.split_chapters !== false;
 
         if (absConn.server_url) {
           document.getElementById("absConnTitle").textContent = "Audiobookshelf Connected";
@@ -2952,7 +2957,7 @@
           </div>
           <div class="ms-tmeta">
             <div class="ms-ttitle" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
-            <div class="ms-tsub"><span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}</div>
+            <div class="ms-tsub"><span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${b.num_files} ch</span>` : ""}</div>
           </div>
           ${badge}
           ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
@@ -2996,7 +3001,7 @@
     }
     async function saveABSSettings(reloadCols) {
       if (!absConn) return;
-      const next = { ...absConn, library_id: document.getElementById("abs_lib").value, collection_id: document.getElementById("abs_col").value, auto_grab_in_progress: document.getElementById("abs_auto_inprog").checked, auto_grab_collection: document.getElementById("abs_auto_col").checked };
+      const next = { ...absConn, library_id: document.getElementById("abs_lib").value, collection_id: document.getElementById("abs_col").value, auto_grab_in_progress: document.getElementById("abs_auto_inprog").checked, auto_grab_collection: document.getElementById("abs_auto_col").checked, split_chapters: document.getElementById("abs_split_ch").checked };
       try {
         const res = await api("/api/media/abs/settings", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(next) });
         absConn = res.connection; if (reloadCols) populateABSCols(res.collections || []);

@@ -29,6 +29,14 @@ type ABSConnection struct {
 	CollectionID    string `json:"collection_id,omitempty"`
 	AutoGrabInProg  bool   `json:"auto_grab_in_progress"`
 	AutoGrabCollect bool   `json:"auto_grab_collection"`
+	SplitChapters   *bool  `json:"split_chapters,omitempty"`
+}
+
+func (c ABSConnection) ShouldSplitChapters() bool {
+	if c.SplitChapters == nil {
+		return true
+	}
+	return *c.SplitChapters
 }
 
 func (c ABSConnection) Sanitized() ABSConnection {
@@ -36,6 +44,8 @@ func (c ABSConnection) Sanitized() ABSConnection {
 	if cp.APIKey != "" {
 		cp.APIKey = config.RedactedSecret
 	}
+	v := c.ShouldSplitChapters()
+	cp.SplitChapters = &v
 	return cp
 }
 

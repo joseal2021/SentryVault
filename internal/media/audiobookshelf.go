@@ -16,7 +16,8 @@ import (
 type absLibraryItem struct {
 	ID    string `json:"id"`
 	Media struct {
-		CoverPath string `json:"coverPath"`
+		CoverPath string  `json:"coverPath"`
+		Duration  float64 `json:"duration"`
 		Metadata  struct {
 			Title         string `json:"title"`
 			AuthorName    string `json:"authorName"`
@@ -29,12 +30,14 @@ type absLibraryItem struct {
 			} `json:"series"`
 		} `json:"metadata"`
 		AudioFiles []struct {
-			Ino      string `json:"ino"`
+			Ino      string  `json:"ino"`
+			Duration float64 `json:"duration"`
 			Metadata struct {
 				Filename string `json:"filename"`
 				Size     int64  `json:"size"`
 			} `json:"metadata"`
 		} `json:"audioFiles"`
+		Chapters []AudioChapter `json:"chapters"`
 	} `json:"media"`
 }
 
@@ -79,9 +82,9 @@ func (s *Syncer) syncAudiobookshelf(ctx context.Context, src config.MediaSource,
 			if af.Ino == "" {
 				continue
 			}
-			fname := sanitizeFilename(af.Metadata.Filename)
+			fname := NormalizeTeslaAudiobookFilename(sanitizeFilename(af.Metadata.Filename))
 			if fname == "" {
-				fname = fmt.Sprintf("%02d - %s.m4b", idx+1, title)
+				fname = fmt.Sprintf("%02d - %s.m4a", idx+1, title)
 			}
 			dstPath := filepath.Join(bookDir, fname)
 

@@ -382,7 +382,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 				return
 			case <-time.After(220 * time.Millisecond):
 			}
-			fname := fmt.Sprintf("%02d - %s.m4b", i, sanitizeSegment(book.Title))
+			fname := fmt.Sprintf("%02d - %s.m4a", i, sanitizeSegment(book.Title))
 			_ = os.WriteFile(filepath.Join(bookDir, fname), []byte("mock-audiobook-chapter"), 0o644)
 			g.absStore.UpdateProgress(book.ItemID, i, total, float64(i)/float64(total)*100)
 		}
@@ -447,19 +447,120 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 	g.absStore.UpdateProgress(book.ItemID, 0, len(files), 2)
 	helper := NewSyncer(g.client, g.logger)
 
+	// Tesla Audiobook Optimizer: for single-file audiobooks (.m4a/.m4b/.mp3) with chapters,
+	// download to a hidden temp file and losslessly split into chapter tracks so Tesla's USB
+	// player supports chapter skipping and reliably remembers position after deep sleep.
+	if len(files) == 1 && files[0].Ino != "" && conn.ShouldSplitChapters() {
+		af := files[0]
+		origName := NormalizeTeslaAudiobookFilename(sanitizeFilename(af.Metadata.Filename))
+		if origName == "" {
+			origName = fmt.Sprintf("%s.m4a", sanitizeSegment(title))
+		}
+		srcExt := NormalizeTeslaAudiobookExt(filepath.Ext(origName))
+		if srcExt == "" {
+			srcExt = ".m4a"
+		}
+		totalDur := detail.Media.Duration
+		if totalDur <= 0 {
+			totalDur = af.Duration
+		}
+
+		apiChapters := NormalizeChapters(detail.Media.Chapters, totalDur)
+		if len(apiChapters) >= 2 && allChaptersPresent(bookDir, apiChapters, srcExt) {
+			_ = g.absStore.SetBookState(book.ItemID, ABSReady, folderRel, "", len(apiChapters))
+			if g.logger != nil {
+				g.logger.Info("abs-grab", "Audiobook %q already split (%d chapters) -> %s", title, len(apiChapters), folderRel)
+			}
+			return
+		}
+
+		rawSrc := filepath.Join(bookDir, ".source-download"+srcExt)
+		defer os.Remove(rawSrc)
+
+		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, detail.ID, af.Ino)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
+		if err != nil {
+			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 1)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+conn.APIKey)
+
+		if _, err := helper.downloadToFile(ctx, req, rawSrc); err != nil {
+			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, fmt.Sprintf("download: %v", err), 1)
+			return
+		}
+		g.absStore.UpdateProgress(book.ItemID, 0, maxInt(len(apiChapters), 1), 25)
+
+		chapters := apiChapters
+		if len(chapters) < 2 {
+			if probed, pErr := ProbeAudioChapters(ctx, cfg.Media.FFmpegBinary, rawSrc); pErr == nil {
+				chapters = NormalizeChapters(probed, totalDur)
+			}
+		}
+
+		baseTags := AudioTags{
+			Artist:      author,
+			Album:       title,
+			AlbumArtist: author,
+			Genre:       "Audiobook",
+			Year:        detail.Media.Metadata.PublishedYear,
+			CoverPath:   coverPath,
+		}
+
+		if len(chapters) >= 2 {
+			if g.logger != nil {
+				g.logger.Info("abs-grab", "Splitting %q into %d Tesla-friendly %s chapter tracks...", title, len(chapters), srcExt)
+			}
+			created, splitErr := SplitAudiobookByChapters(
+				ctx, cfg.Media.FFmpegBinary, rawSrc, bookDir, chapters, totalDur, baseTags,
+				func(done, total int) {
+					pct := 25.0 + (float64(done)/float64(total))*73.0
+					g.absStore.UpdateProgress(book.ItemID, done, total, pct)
+				},
+			)
+			if splitErr == nil && len(created) >= 2 {
+				_ = os.Remove(rawSrc)
+				_ = g.absStore.SetBookState(book.ItemID, ABSReady, folderRel, "", len(created))
+				if g.logger != nil {
+					g.logger.Info("abs-grab", "Audiobook %q split into %d chapter(s) (cover=%v) -> %s", title, len(created), coverPath != "", folderRel)
+				}
+				return
+			}
+			if splitErr != nil && g.logger != nil {
+				g.logger.Warn("abs-grab", "Chapter split skipped for %q (%v) — keeping single optimized file", title, splitErr)
+			}
+		}
+
+		// Single-file fallback (no chapters or ffmpeg unavailable): normalize .m4b -> .m4a + faststart + cover
+		dstPath := filepath.Join(bookDir, origName)
+		if err := os.Rename(rawSrc, dstPath); err != nil {
+			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 1)
+			return
+		}
+		baseTags.Title = strings.TrimSuffix(origName, filepath.Ext(origName))
+		baseTags.TrackNum = 1
+		baseTags.TrackTotal = 1
+		_ = RetagAudioWithTags(ctx, cfg.Media.FFmpegBinary, dstPath, baseTags)
+		_ = g.absStore.SetBookState(book.ItemID, ABSReady, folderRel, "", 1)
+		if g.logger != nil {
+			g.logger.Info("abs-grab", "Audiobook %q (1 file, cover=%v) -> %s (ready for next car sync)", title, coverPath != "", folderRel)
+		}
+		return
+	}
+
 	for idx, af := range files {
 		if af.Ino == "" {
 			continue
 		}
-		origName := sanitizeFilename(af.Metadata.Filename)
+		origName := NormalizeTeslaAudiobookFilename(sanitizeFilename(af.Metadata.Filename))
 		if origName == "" {
-			origName = fmt.Sprintf("%s.m4b", sanitizeSegment(title))
+			origName = fmt.Sprintf("%s.m4a", sanitizeSegment(title))
 		}
 		// Zero-pad chapter prefix so Tesla USB player always plays chapters in strict order (01, 02, ... 10)
 		fname := ensureOrderPrefix(idx+1, len(files), origName)
 		dstPath := filepath.Join(bookDir, fname)
 
-		if info, err := os.Stat(dstPath); err == nil && ((af.Metadata.Size > 0 && info.Size() == af.Metadata.Size) || (af.Metadata.Size == 0 && info.Size() > 0)) {
+		if info, err := os.Stat(dstPath); err == nil && info.Size() > 0 && (af.Metadata.Size == 0 || info.Size() >= af.Metadata.Size) {
 			g.absStore.UpdateProgress(book.ItemID, idx+1, len(files), float64(idx+1)/float64(len(files))*100)
 			continue
 		}
@@ -477,7 +578,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 			return
 		}
 
-		// Embed clean Audiobook tags + book cover art into every chapter file (zero audio re-encoding)
+		// Embed clean Audiobook tags + book cover art + MP4 faststart (zero audio re-encoding)
 		chapterTitle := strings.TrimSuffix(fname, filepath.Ext(fname))
 		_ = RetagAudioWithTags(ctx, cfg.Media.FFmpegBinary, dstPath, AudioTags{
 			Title:       chapterTitle,
@@ -498,6 +599,27 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 	if g.logger != nil {
 		g.logger.Info("abs-grab", "Audiobook %q (%d file(s), cover=%v) -> %s (ready for next car sync)", title, len(files), coverPath != "", folderRel)
 	}
+}
+
+func allChaptersPresent(bookDir string, chapters []AudioChapter, ext string) bool {
+	if len(chapters) < 2 {
+		return false
+	}
+	for i, ch := range chapters {
+		p := filepath.Join(bookDir, ChapterOutputFilename(i+1, len(chapters), ch.Title, ext))
+		info, err := os.Stat(p)
+		if err != nil || info.Size() == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func extractABSSeries(detail absLibraryItem) (string, string) {

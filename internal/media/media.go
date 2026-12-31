@@ -150,7 +150,7 @@ func ListStagedFiles(stagingDir string) ([]StagedFile, error) {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if strings.HasPrefix(info.Name(), ".upload-") {
+		if strings.HasPrefix(info.Name(), ".") || strings.HasSuffix(info.Name(), ".tmp") {
 			return nil
 		}
 		rel, err := filepath.Rel(stagingDir, path)
@@ -188,7 +188,7 @@ func (s *Syncer) FlushStaging(stagingDir, mediaRoot string) (int, int64, error) 
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if strings.HasPrefix(info.Name(), ".upload-") {
+		if strings.HasPrefix(info.Name(), ".") || strings.HasSuffix(info.Name(), ".tmp") {
 			return nil
 		}
 		rel, err := filepath.Rel(stagingDir, path)
