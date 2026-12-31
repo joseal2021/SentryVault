@@ -63,16 +63,19 @@ func (s *Syncer) syncAudiobookshelf(ctx context.Context, src config.MediaSource,
 			continue
 		}
 
-		author := sanitizeSegment(item.Media.Metadata.AuthorName)
+		author := strings.TrimSpace(item.Media.Metadata.AuthorName)
 		if author == "" {
 			author = "Unknown Author"
 		}
-		title := sanitizeSegment(item.Media.Metadata.Title)
+		title := strings.TrimSpace(item.Media.Metadata.Title)
 		if title == "" {
 			title = sanitizeSegment(item.ID)
 		}
-
-		bookDir := filepath.Join(destBase, author, title)
+		seriesName, seriesSeq := extractABSSeries(item)
+		folderRel := BuildAudiobookFolder(author, seriesName, seriesSeq, title, item.ID)
+		// Preserve custom target folder root if configured
+		relSub := strings.TrimPrefix(folderRel, "Audiobooks/")
+		bookDir := filepath.Join(destBase, filepath.FromSlash(relSub))
 		if err := os.MkdirAll(bookDir, 0o755); err != nil {
 			res.Errors = append(res.Errors, err.Error())
 			continue

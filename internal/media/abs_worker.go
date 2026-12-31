@@ -207,6 +207,7 @@ func (g *ABSAutoGrabber) BrowseBooks(ctx context.Context, mode, libraryID, colle
 			Metadata struct {
 				Title      string `json:"title"`
 				AuthorName string `json:"authorName"`
+				SeriesName string `json:"seriesName"`
 			} `json:"metadata"`
 			CoverPath     string  `json:"coverPath"`
 			Duration      float64 `json:"duration"`
@@ -266,10 +267,18 @@ func (g *ABSAutoGrabber) BrowseBooks(ctx context.Context, mode, libraryID, colle
 			pct = it.Progress.Progress * 100
 			finished = it.Progress.IsFinished
 		}
+		seriesName, seriesSeq := parseSeriesNameField(it.Media.Metadata.SeriesName)
+		if seriesName == "" {
+			seriesName, seriesSeq = InferSeriesFromTitle(title)
+		} else if seriesSeq == "" {
+			seriesSeq = InferBookSequence(title)
+		}
 		out = append(out, ABSBookSummary{
 			ItemID:      it.ID,
 			Title:       title,
 			Author:      author,
+			Series:      seriesName,
+			SeriesSeq:   seriesSeq,
 			DurationSec: it.Media.Duration,
 			NumFiles:    it.Media.NumAudioFiles,
 			ProgressPct: pct,
@@ -366,7 +375,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 
 	// Demo mode simulation on Windows when connected to "demo" server
 	if conn.ServerURL == "demo" && cfg.Device.MockMode {
-		folderRel := BuildAudiobookFolder(book.Author, "", "", book.Title, book.ItemID)
+		folderRel := BuildAudiobookFolderWithLayout(conn.EffectiveFolderLayout(), book.Author, book.Series, book.SeriesSeq, book.Title, book.ItemID)
 		bookDir := filepath.Join(cfg.Media.StagingDir, filepath.FromSlash(folderRel))
 		if err := os.MkdirAll(bookDir, 0o755); err != nil {
 			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 0)
@@ -413,7 +422,18 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 		title = book.Title
 	}
 	seriesName, seriesSeq := extractABSSeries(detail)
-	folderRel := BuildAudiobookFolder(author, seriesName, seriesSeq, title, detail.ID)
+	if book.CustomSeries {
+		seriesName = book.Series
+		seriesSeq = book.SeriesSeq
+	} else {
+		if seriesName == "" {
+			seriesName = book.Series
+		}
+		if seriesSeq == "" {
+			seriesSeq = book.SeriesSeq
+		}
+	}
+	folderRel := BuildAudiobookFolderWithLayout(conn.EffectiveFolderLayout(), author, seriesName, seriesSeq, title, detail.ID)
 	bookDir := filepath.Join(cfg.Media.StagingDir, filepath.FromSlash(folderRel))
 	if err := os.MkdirAll(bookDir, 0o755); err != nil {
 		_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 0)
@@ -436,7 +456,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 			_ = os.Remove(rawCov)
 		}
 	}
-	g.absStore.SetBookMeta(book.ItemID, seriesName, coverPath != "")
+	g.absStore.SetBookMeta(book.ItemID, seriesName, seriesSeq, coverPath != "")
 
 	files := detail.Media.AudioFiles
 	if len(files) == 0 {
@@ -509,7 +529,15 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 
 		if len(chapters) >= 2 {
 			if g.logger != nil {
-				g.logger.Info("abs-grab", "Splitting %q into %d Tesla-friendly %s chapter tracks...", title, len(chapters), srcExt)
+				if stInfo, pErr := ProbeAudioStream(ctx, cfg.Media.FFmpegBinary, rawSrc); pErr == nil {
+					if need, reason := NeedsTeslaTranscode(stInfo, srcExt); need {
+						g.logger.Info("abs-grab", "Detected %s in %q — converting to Tesla-native Stereo AAC-LC while splitting %d chapters...", reason, title, len(chapters))
+					} else {
+						g.logger.Info("abs-grab", "Splitting %q into %d Tesla-friendly %s chapter tracks...", title, len(chapters), srcExt)
+					}
+				} else {
+					g.logger.Info("abs-grab", "Splitting %q into %d Tesla-friendly %s chapter tracks...", title, len(chapters), srcExt)
+				}
 			}
 			created, splitErr := SplitAudiobookByChapters(
 				ctx, cfg.Media.FFmpegBinary, rawSrc, bookDir, chapters, totalDur, baseTags,
@@ -622,19 +650,248 @@ func maxInt(a, b int) int {
 	return b
 }
 
-func extractABSSeries(detail absLibraryItem) (string, string) {
-	if len(detail.Media.Metadata.Series) > 0 && strings.TrimSpace(detail.Media.Metadata.Series[0].Name) != "" {
-		return strings.TrimSpace(detail.Media.Metadata.Series[0].Name), strings.TrimSpace(detail.Media.Metadata.Series[0].Sequence)
+// ReorganizeBooks refreshes series metadata from Audiobookshelf (respecting manual series overrides)
+// and physically moves downloaded audiobook folders into the active car-friendly folder layout
+// without re-downloading any audio.
+func (g *ABSAutoGrabber) ReorganizeBooks(ctx context.Context) (int, error) {
+	cfg := g.cfgStore.Get()
+	conn := g.absStore.GetConnection()
+	layout := conn.EffectiveFolderLayout()
+	roots := g.mediaRoots(cfg)
+	books := g.absStore.ListBooks()
+
+	moved := 0
+	for _, b := range books {
+		if b.Status == ABSDownloading {
+			continue
+		}
+		author := b.Author
+		title := b.Title
+		series := b.Series
+		seq := b.SeriesSeq
+
+		if !b.CustomSeries {
+			if conn.ServerURL != "" && conn.ServerURL != "demo" && conn.APIKey != "" {
+				var detail absLibraryItem
+				if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/items/%s", b.ItemID), &detail); err == nil {
+					if a := strings.TrimSpace(detail.Media.Metadata.AuthorName); a != "" {
+						author = a
+					}
+					if t := strings.TrimSpace(detail.Media.Metadata.Title); t != "" {
+						title = t
+					}
+					if s, sq := extractABSSeries(detail); s != "" {
+						series, seq = s, sq
+					}
+				}
+			}
+			if series == "" {
+				if s, sq := InferSeriesFromTitle(title); s != "" {
+					series, seq = s, sq
+				}
+			} else if seq == "" {
+				seq = InferBookSequence(title)
+			}
+		}
+
+		targetRel := BuildAudiobookFolderWithLayout(layout, author, series, seq, title, b.ItemID)
+		folderChanged := b.FolderRel != "" && b.FolderRel != targetRel
+		metaChanged := series != b.Series || seq != b.SeriesSeq
+
+		if folderChanged {
+			if err := moveBookFolderAcrossRoots(roots, b.FolderRel, targetRel); err != nil {
+				if g.logger != nil {
+					g.logger.Warn("abs-grab", "Could not move %q -> %q: %v", b.FolderRel, targetRel, err)
+				}
+				continue
+			}
+			moved++
+		}
+		if folderChanged || metaChanged {
+			newRel := b.FolderRel
+			if folderChanged {
+				newRel = targetRel
+			}
+			_, _ = g.absStore.UpdateBookOrganization(b.ItemID, series, seq, newRel, b.CustomSeries)
+		}
 	}
-	raw := strings.TrimSpace(detail.Media.Metadata.SeriesName)
+	if moved > 0 && g.logger != nil {
+		g.logger.Info("abs-grab", "Reorganized %d audiobook folder(s) into %s layout", moved, layout)
+	}
+	return moved, nil
+}
+
+// UpdateBookFolder assigns a custom Series folder (or blank for Standalone) + optional book number
+// to an audiobook and moves its existing files on disk immediately.
+func (g *ABSAutoGrabber) UpdateBookFolder(itemID, series, seq string) (ABSQueuedBook, error) {
+	b, ok := g.absStore.GetBook(itemID)
+	if !ok {
+		return ABSQueuedBook{}, errors.New("book not found in queue")
+	}
+	if b.Status == ABSDownloading {
+		return ABSQueuedBook{}, errors.New("wait until download finishes before moving folder")
+	}
+
+	cfg := g.cfgStore.Get()
+	conn := g.absStore.GetConnection()
+	cleanSeries := strings.TrimSpace(series)
+	cleanSeq := strings.TrimSpace(seq)
+	targetRel := BuildAudiobookFolderWithLayout(conn.EffectiveFolderLayout(), b.Author, cleanSeries, cleanSeq, b.Title, b.ItemID)
+
+	newRel := b.FolderRel
+	if b.FolderRel != "" && b.FolderRel != targetRel {
+		if err := moveBookFolderAcrossRoots(g.mediaRoots(cfg), b.FolderRel, targetRel); err != nil {
+			return ABSQueuedBook{}, err
+		}
+		newRel = targetRel
+	}
+	return g.absStore.UpdateBookOrganization(itemID, cleanSeries, cleanSeq, newRel, true)
+}
+
+func (g *ABSAutoGrabber) mediaRoots(cfg config.Config) []string {
+	var roots []string
+	seen := map[string]bool{}
+	for _, r := range []string{cfg.Media.StagingDir, cfg.Media.MockMediaDir, cfg.Media.MountPoint} {
+		r = strings.TrimSpace(r)
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		roots = append(roots, r)
+	}
+	return roots
+}
+
+func moveBookFolderAcrossRoots(roots []string, oldRel, newRel string) error {
+	cleanOld := filepath.Clean(filepath.FromSlash(oldRel))
+	cleanNew := filepath.Clean(filepath.FromSlash(newRel))
+	if cleanOld == "." || cleanNew == "." || strings.HasPrefix(cleanOld, "..") || strings.HasPrefix(cleanNew, "..") || filepath.IsAbs(cleanOld) || filepath.IsAbs(cleanNew) {
+		return errors.New("invalid relative audiobook path")
+	}
+	if cleanOld == cleanNew {
+		return nil
+	}
+
+	for _, root := range roots {
+		src := filepath.Join(root, cleanOld)
+		info, err := os.Stat(src)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		dst := filepath.Join(root, cleanNew)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if _, dstErr := os.Stat(dst); errors.Is(dstErr, os.ErrNotExist) {
+			if err := os.Rename(src, dst); err != nil {
+				if err := copyMoveDirContents(src, dst); err != nil {
+					return err
+				}
+			}
+		} else {
+			if err := copyMoveDirContents(src, dst); err != nil {
+				return err
+			}
+		}
+		pruneEmptyAudiobookParents(filepath.Dir(src), filepath.Join(root, "Audiobooks"))
+	}
+	return nil
+}
+
+func copyMoveDirContents(srcDir, dstDir string) error {
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		srcPath := filepath.Join(srcDir, e.Name())
+		dstPath := filepath.Join(dstDir, e.Name())
+		if e.IsDir() {
+			if err := copyMoveDirContents(srcPath, dstPath); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.Rename(srcPath, dstPath); err != nil {
+			if err := copyFileTo(srcPath, dstPath); err != nil {
+				return err
+			}
+			_ = os.Remove(srcPath)
+		}
+	}
+	_ = os.Remove(srcDir)
+	return nil
+}
+
+func copyFileTo(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}
+
+func pruneEmptyAudiobookParents(dir, stopAt string) {
+	stopClean := filepath.Clean(stopAt)
+	cur := filepath.Clean(dir)
+	for cur != stopClean && strings.HasPrefix(cur, stopClean+string(filepath.Separator)) {
+		entries, err := os.ReadDir(cur)
+		if err != nil || len(entries) > 0 {
+			return
+		}
+		if err := os.Remove(cur); err != nil {
+			return
+		}
+		cur = filepath.Dir(cur)
+	}
+}
+
+func parseSeriesNameField(raw string) (string, string) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", ""
+	}
+	// Audiobookshelf seriesName can list multiple series separated by ", " — take the first
+	if idx := strings.Index(raw, ", "); idx > 0 && strings.Contains(raw[:idx], "#") {
+		raw = strings.TrimSpace(raw[:idx])
 	}
 	// Audiobookshelf seriesName often looks like "Dune Chronicles #1"
 	if idx := strings.LastIndex(raw, "#"); idx > 0 {
 		return strings.TrimSpace(raw[:idx]), strings.TrimSpace(raw[idx+1:])
 	}
 	return raw, ""
+}
+
+func extractABSSeries(detail absLibraryItem) (string, string) {
+	title := strings.TrimSpace(detail.Media.Metadata.Title)
+	if len(detail.Media.Metadata.Series) > 0 && strings.TrimSpace(detail.Media.Metadata.Series[0].Name) != "" {
+		name := strings.TrimSpace(detail.Media.Metadata.Series[0].Name)
+		seq := strings.TrimSpace(detail.Media.Metadata.Series[0].Sequence)
+		if seq == "" {
+			seq = InferBookSequence(title)
+		}
+		return name, seq
+	}
+	if name, seq := parseSeriesNameField(detail.Media.Metadata.SeriesName); name != "" {
+		if seq == "" {
+			seq = InferBookSequence(title)
+		}
+		return name, seq
+	}
+	return InferSeriesFromTitle(title)
 }
 
 func (g *ABSAutoGrabber) getJSON(ctx context.Context, conn ABSConnection, path string, out any) error {

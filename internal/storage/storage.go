@@ -37,10 +37,11 @@ type Trimmer interface {
 	Trim(ctx context.Context) error
 }
 
-// CameraGroup bundles up to 4 synchronized camera angle MP4s for a single 1-minute Tesla clip segment.
+// CameraGroup bundles synchronized camera angle MP4s (4-cam HW3 or 6-cam HW4 with pillars)
+// for a single 1-minute Tesla clip segment.
 type CameraGroup struct {
 	Timestamp     string            `json:"timestamp"` // e.g. "2026-12-27_14-30-00"
-	Angles        map[string]string `json:"angles"`    // "front", "back", "left_repeater", "right_repeater" -> filename
+	Angles        map[string]string `json:"angles"`    // "front", "back", "left_repeater", "right_repeater", "left_pillar", "right_pillar" -> filename
 }
 
 // TeslaEventJSON matches the event.json written by Tesla inside SentryClips & SavedClips folders.
@@ -101,23 +102,24 @@ func CameraLabel(id string) string {
 
 // ReasonLabel formats Tesla event.json reasons cleanly for notifications & UI.
 func ReasonLabel(reason string) string {
-	switch strings.TrimSpace(reason) {
-	case "sentry_aware_object_detection":
-		return "Sentry: Object Detected"
-	case "sentry_aware_accel":
-		return "Sentry: Motion / Impact"
-	case "user_interaction_dashcam_icon_tapped":
-		return "Dashcam: Saved Manually"
-	case "user_interaction_honk":
-		return "Dashcam: Honk Triggered"
-	case "user_interaction_dashcam_panel_save":
-		return "Dashcam: Panel Save"
-	case "user_interaction_dashcam_launcher_action_tapped":
-		return "Dashcam: Saved Manually"
-	case "":
+	r := strings.ToLower(strings.TrimSpace(reason))
+	switch {
+	case r == "":
 		return "Dashcam Clip"
+	case strings.HasPrefix(r, "sentry_aware_object"):
+		return "Sentry: Object Detected"
+	case strings.HasPrefix(r, "sentry_aware_accel"):
+		return "Sentry: Motion / Impact"
+	case strings.HasPrefix(r, "sentry_"):
+		return "Sentry Event"
+	case r == "user_interaction_honk":
+		return "Saved: Honk"
+	case strings.HasPrefix(r, "user_interaction_dashcam"):
+		return "Saved Manually"
+	case strings.HasPrefix(r, "user_interaction_"):
+		return "Saved Clip"
 	default:
-		return strings.ReplaceAll(reason, "_", " ")
+		return strings.ReplaceAll(strings.TrimSpace(reason), "_", " ")
 	}
 }
 

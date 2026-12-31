@@ -159,10 +159,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/media/abs/browse", s.handleABSBrowse)
 	s.mux.HandleFunc("GET /api/media/abs/cover", s.handleABSCover)
 	s.mux.HandleFunc("POST /api/media/abs/queue", s.handleABSQueue)
+	s.mux.HandleFunc("PATCH /api/media/abs/queue/{id}", s.handleABSUpdateBook)
 	s.mux.HandleFunc("DELETE /api/media/abs/queue/{id}", s.handleABSRemove)
 	s.mux.HandleFunc("POST /api/media/abs/queue/{id}/retry", s.handleABSRetry)
 	s.mux.HandleFunc("GET /api/media/abs/queue/{id}/files", s.handleABSBookFiles)
 	s.mux.HandleFunc("GET /api/media/abs/queue/{id}/audio", s.handleABSBookAudio)
+	s.mux.HandleFunc("POST /api/media/abs/reorganize", s.handleABSReorganize)
 	s.mux.HandleFunc("POST /api/media/abs/check", s.handleABSCheck)
 	s.mux.HandleFunc("GET /setup", s.handleSetupPage)
 	s.mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
@@ -1291,6 +1293,43 @@ func (s *Server) handleABSCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"added": added})
+}
+
+func (s *Server) handleABSReorganize(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	moved, err := s.absGrabber.ReorganizeBooks(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"moved": moved,
+		"books": s.absGrabber.Store().ListBooks(),
+	})
+}
+
+func (s *Server) handleABSUpdateBook(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	var body struct {
+		Series    string `json:"series"`
+		SeriesSeq string `json:"series_seq"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	updated, err := s.absGrabber.UpdateBookFolder(r.PathValue("id"), body.Series, body.SeriesSeq)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {

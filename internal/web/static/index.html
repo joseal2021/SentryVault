@@ -685,6 +685,17 @@
       border: 1px solid rgba(255, 255, 255, 0.1); background: #242427; color: #ffffff;
       font-size: 0.8rem; padding: 0 12px;
     }
+    .abs-series-group { margin-bottom: 14px; }
+    .abs-series-group:last-child { margin-bottom: 0; }
+    .abs-series-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; margin-bottom: 4px; border-radius: 8px;
+      background: #1a1a20; color: #e4e4e7; font-size: 0.82rem; font-weight: 600;
+    }
+    .abs-series-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .abs-series-head-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .abs-series-head svg { width: 15px; height: 15px; stroke: #818cf8; fill: none; stroke-width: 2; flex-shrink: 0; }
+    .abs-series-cnt { font-size: 0.72rem; font-weight: 500; color: #a1a1aa; flex-shrink: 0; }
 
     /* Dark Studio Inputs for Lock Chime & LightShow */
     .studio-picker {
@@ -859,10 +870,41 @@
       padding: 14px 16px 16px; margin-bottom: 16px;
       border: 1px solid rgba(255, 255, 255, 0.06);
     }
-    .cam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .cam-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 10px;
+    }
+    .cam-head-title { font-size: 0.96rem; font-weight: 600; color: #ffffff; display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .cam-head-title span.txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cam-head-sub { font-size: 0.78rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .cam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    .cam-grid.grid-4 .cam-tile.pillar { display: none; }
+    /* Explicit spatial ordering: Left is ALWAYS on the left, Right is ALWAYS on the right */
+    .cam-grid.grid-4 #tile_front { order: 1; }
+    .cam-grid.grid-4 #tile_back { order: 2; }
+    .cam-grid.grid-4 #tile_left_repeater { order: 3; }
+    .cam-grid.grid-4 #tile_right_repeater { order: 4; }
+    .cam-grid.grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cam-grid.grid-6 #tile_left_pillar { order: 1; }
+    .cam-grid.grid-6 #tile_front { order: 2; }
+    .cam-grid.grid-6 #tile_right_pillar { order: 3; }
+    .cam-grid.grid-6 #tile_left_repeater { order: 4; }
+    .cam-grid.grid-6 #tile_back { order: 5; }
+    .cam-grid.grid-6 #tile_right_repeater { order: 6; }
+    @media (max-width: 640px) {
+      .cam-grid.grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cam-grid.grid-6 #tile_front { order: 1; }
+      .cam-grid.grid-6 #tile_back { order: 2; }
+      .cam-grid.grid-6 #tile_left_pillar { order: 3; }
+      .cam-grid.grid-6 #tile_right_pillar { order: 4; }
+      .cam-grid.grid-6 #tile_left_repeater { order: 5; }
+      .cam-grid.grid-6 #tile_right_repeater { order: 6; }
+    }
     .cam-grid.single { grid-template-columns: 1fr; }
-    .cam-grid.single .cam-tile { display: none; }
-    .cam-grid.single .cam-tile.focused { display: block; }
+    .cam-grid.single .cam-tile { display: none !important; }
+    .cam-grid.single .cam-tile.focused { display: block !important; }
+    .cam-chips { gap: 6px !important; }
+    .cam-chips .ms-chip { padding: 0 11px; height: 30px; font-size: 0.78rem; }
     .cam-tile {
       position: relative; background: #07070b; border-radius: 10px; overflow: hidden;
       aspect-ratio: 4 / 3; cursor: pointer;
@@ -870,69 +912,161 @@
     .cam-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
     .cam-tile.mirror video { transform: scaleX(-1); }
     .cam-tile.no-src::after {
-      content: "Camera not recorded in this clip";
+      content: "Not recorded";
       position: absolute; inset: 0; display: grid; place-items: center;
-      color: #71717a; font-size: 0.8rem; padding: 12px; text-align: center;
+      color: #52525b; font-size: 0.74rem; padding: 8px; text-align: center;
     }
     .cam-label {
-      position: absolute; top: 8px; left: 8px; z-index: 2;
-      background: rgba(15, 15, 20, 0.78); color: #f4f4f5;
-      padding: 3px 9px; border-radius: 9999px; font-size: 0.72rem; font-weight: 500;
+      position: absolute; top: 7px; left: 7px; z-index: 2;
+      background: rgba(15, 15, 20, 0.76); color: #f4f4f5;
+      padding: 2px 8px; border-radius: 9999px; font-size: 0.68rem; font-weight: 500;
       backdrop-filter: blur(6px); pointer-events: none;
     }
-    .cam-scrub-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-    .cam-scrub-row input[type="range"] { flex: 1; accent-color: #ff3b30; min-height: 28px; }
-    .cam-time { font-size: 0.76rem; color: #a1a1aa; font-variant-numeric: tabular-nums; min-width: 34px; }
+    .cam-scrub-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+    .cam-scrub-row input[type="range"] { flex: 1; accent-color: #ff3b30; min-height: 26px; }
+    .cam-time { font-size: 0.74rem; color: #a1a1aa; font-variant-numeric: tabular-nums; min-width: 34px; }
     .cam-transport {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px;
       margin-top: 8px;
     }
-    .cam-trans-mid { display: flex; align-items: center; gap: 10px; }
+    .cam-transport > :first-child { justify-self: start; }
+    .cam-transport > :last-child { justify-self: end; }
+    .cam-trans-mid { display: flex; align-items: center; justify-content: center; gap: 10px; }
     .cam-play-main {
-      width: 44px; height: 44px; border-radius: 9999px; border: none;
+      width: 42px; height: 42px; border-radius: 9999px; border: none;
       background: #ffffff; color: #09090b;
       display: inline-flex; align-items: center; justify-content: center;
-      cursor: pointer; transition: transform 0.1s, opacity 0.14s;
+      cursor: pointer; transition: transform 0.1s;
     }
     .cam-play-main:active { transform: scale(0.92); }
-    .cam-play-main svg { width: 18px; height: 18px; fill: currentColor; }
+    .cam-play-main svg { width: 17px; height: 17px; fill: currentColor; }
     .cam-skip-btn {
-      height: 36px; padding: 0 11px; border-radius: 9999px; border: none;
-      background: #242427; color: #e4e4e7; font-family: inherit; font-size: 0.78rem; font-weight: 500;
-      cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      height: 34px; padding: 0 10px; border-radius: 9999px; border: none;
+      background: #242427; color: #e4e4e7; font-family: inherit; font-size: 0.76rem; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
     }
     .cam-skip-btn:hover { background: #323238; }
-    .cam-meta-foot {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    .cam-skip-btn:disabled { opacity: 0.35; cursor: default; }
+    .cam-seg-step {
+      display: inline-flex; align-items: center; gap: 3px;
+      background: #1c1c20; border-radius: 9999px; padding: 2px;
+    }
+    .cam-seg-step button {
+      width: 28px; height: 28px; border-radius: 9999px; border: none;
+      background: transparent; color: #e4e4e7; font-size: 15px; line-height: 1;
+      cursor: pointer; display: grid; place-items: center;
+    }
+    .cam-seg-step button:hover:not(:disabled) { background: #2e2e35; }
+    .cam-seg-step button:disabled { opacity: 0.3; cursor: default; }
+    .cam-seg-step span { font-size: 0.73rem; color: #a1a1aa; font-variant-numeric: tabular-nums; padding: 0 4px; min-width: 34px; text-align: center; }
+
+    /* Embedded Pure-CSS Retina Tile Location Map (zero iframe z-index bleed) */
+    .cam-map-card {
       margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .ev-strip {
-      display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 6px;
-      scrollbar-width: none; -ms-overflow-style: none;
+    .cam-map-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: nowrap; }
+    .cam-map-head .row { flex-wrap: nowrap; flex-shrink: 0; }
+    .cam-map-loc { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font-size: 0.8rem; color: #e4e4e7; }
+    .cam-map-loc span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cam-map-box {
+      position: relative; width: 100%; height: 176px; border-radius: 10px;
+      overflow: hidden; background: #181c24; isolation: isolate;
+      border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .ev-strip::-webkit-scrollbar { display: none; }
-    .ev-card {
-      flex: 0 0 172px; background: #161618; border-radius: 10px; overflow: hidden;
-      border: 1.5px solid transparent; cursor: pointer; text-align: left; padding: 0;
-      color: #ffffff; font-family: inherit; transition: border-color 0.14s, background 0.14s;
+    .cam-map-tiles {
+      position: absolute; left: 50%; top: 50%; width: 768px; height: 768px;
+      display: grid; grid-template-columns: repeat(3, 256px); grid-template-rows: repeat(3, 256px);
+      pointer-events: none; user-select: none;
     }
-    .ev-card:hover { background: #1f1f24; }
-    .ev-card.active { border-color: #ff3b30; background: #1c1c22; }
-    .ev-thumb-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0a0a0f; overflow: hidden; }
-    .ev-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .cam-map-tiles img { width: 256px; height: 256px; display: block; object-fit: cover; }
+    .cam-map-pin {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -88%);
+      z-index: 3; pointer-events: none; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+    }
+    .cam-map-pulse {
+      position: absolute; left: 50%; top: 50%; width: 26px; height: 26px;
+      transform: translate(-50%, -50%); border-radius: 9999px;
+      background: rgba(255, 59, 48, 0.35); border: 2px solid rgba(255, 59, 48, 0.75);
+      z-index: 2; pointer-events: none;
+    }
+    .cam-map-zoom {
+      position: absolute; right: 8px; bottom: 8px; z-index: 4;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .cam-map-zoom button {
+      width: 28px; height: 28px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(15, 15, 20, 0.84); color: #ffffff; font-size: 16px; line-height: 1;
+      cursor: pointer; display: grid; place-items: center; backdrop-filter: blur(6px);
+    }
+    .cam-map-zoom button:hover { background: rgba(30, 30, 38, 0.95); }
+    .cam-map-attr {
+      position: absolute; left: 8px; bottom: 6px; z-index: 4;
+      font-size: 10px; color: rgba(255, 255, 255, 0.8);
+      background: rgba(15, 15, 20, 0.65); padding: 1px 6px; border-radius: 4px;
+      pointer-events: none;
+    }
+
+    /* Grouped Recorded Clips Browser */
+    .clips-card {
+      background: #121215; color: #ffffff; border-radius: 16px; padding: 14px 16px 16px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .clips-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .clips-date-sel {
+      height: 32px; min-height: 32px !important; line-height: 30px;
+      border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #242427; color: #ffffff; font-size: 0.78rem !important;
+      padding: 0 12px !important; width: auto; max-width: 185px;
+    }
+    .clip-day-group { margin-bottom: 10px; }
+    .clip-day-group:last-child { margin-bottom: 0; }
+    .clip-day-head {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 9px; border: none;
+      background: #1a1a20; color: #e4e4e7; font-family: inherit; font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; text-align: left;
+    }
+    .clip-day-head:hover { background: #22222a; }
+    .clip-day-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+    .clip-row {
+      width: 100%; display: flex; align-items: center; gap: 11px;
+      padding: 7px 8px; border-radius: 10px; border: 1.5px solid transparent;
+      background: transparent; color: #ffffff; font-family: inherit;
+      cursor: pointer; text-align: left; transition: background 0.12s, border-color 0.12s;
+    }
+    .clip-row:hover { background: #1c1c22; }
+    .clip-row.active { background: #1c1c24; border-color: #ff3b30; }
+    .clip-row-thumb {
+      position: relative; width: 84px; height: 48px; border-radius: 7px;
+      overflow: hidden; background: #0a0a0f; flex-shrink: 0;
+    }
+    .clip-row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .ev-dot {
-      position: absolute; top: 6px; left: 6px; padding: 2px 7px; border-radius: 9999px;
-      font-size: 10px; font-weight: 600; background: rgba(9, 9, 11, 0.78);
+      position: absolute; top: 4px; left: 4px; padding: 1px 6px; border-radius: 9999px;
+      font-size: 9.5px; font-weight: 600; background: rgba(9, 9, 11, 0.82);
     }
     .ev-dot.sentry { color: #ff5b4d; }
-    .ev-dot.saved { color: #7c8cf8; }
-    .ev-info { padding: 8px 10px; }
-    .ev-title { font-size: 0.78rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ev-sub { font-size: 0.7rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .ev-dot.saved { color: #818cf8; }
+    .clip-row-meta { flex: 1; min-width: 0; }
+    .clip-row-title { font-size: 0.84rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .clip-row-sub { font-size: 0.74rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .dl-stream-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    .dl-opt-btn {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 14px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--sub-bg); color: var(--text); font-family: inherit; font-size: 0.86rem; font-weight: 500;
+      cursor: pointer; text-align: left; transition: background 0.14s, border-color 0.14s;
+    }
+    .dl-opt-btn:hover { background: var(--hover-bg); border-color: var(--primary); }
+    .dl-opt-btn .sub { margin: 2px 0 0; font-size: 0.74rem; }
     @media (max-width: 860px) {
       .cam-studio { padding: 12px 12px 14px; }
       .cam-grid { gap: 5px; }
-      .cam-label { font-size: 0.66rem; padding: 2px 7px; top: 5px; left: 5px; }
+      .cam-label { font-size: 0.64rem; padding: 2px 6px; top: 5px; left: 5px; }
+      .clips-card { padding: 12px; }
     }
 
     /* ─── Log Box ─── */
@@ -1332,31 +1466,51 @@
             </div>
 
             <div id="viewerPlayerCard" class="cam-studio">
-              <!-- Camera Angle Switcher -->
-              <div class="ms-chips" id="camModeChips" style="margin-top:0">
+              <!-- Compact Clip Header + Download Action -->
+              <div class="cam-head">
+                <div style="min-width:0;flex:1">
+                  <div class="cam-head-title">
+                    <span id="viewerTypeBadge" class="pill danger" style="font-size:10.5px;padding:2px 8px">Sentry</span>
+                    <span id="viewerEventTitle" class="txt">—</span>
+                  </div>
+                  <div id="viewerEventLoc" class="cam-head-sub">—</div>
+                </div>
+                <button type="button" class="ms-chip active" onclick="openDownloadClipModal()">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  Download
+                </button>
+              </div>
+
+              <!-- Camera Angle & Grid Switcher (4-Cam & HW4 6-Cam) -->
+              <div class="ms-chips cam-chips" id="camModeChips" style="margin-top:0">
                 <button type="button" class="ms-chip" data-cam="front" onclick="setCamView('front')">Front</button>
                 <button type="button" class="ms-chip" data-cam="back" onclick="setCamView('back')">Rear</button>
                 <button type="button" class="ms-chip" data-cam="left_repeater" onclick="setCamView('left_repeater')">Left</button>
                 <button type="button" class="ms-chip" data-cam="right_repeater" onclick="setCamView('right_repeater')">Right</button>
-                <button type="button" class="ms-chip" data-cam="grid" onclick="setCamView('grid')">2×2 Grid</button>
+                <button type="button" class="ms-chip" data-cam="left_pillar" id="chip_left_pillar" style="display:none" onclick="setCamView('left_pillar')">L Pillar</button>
+                <button type="button" class="ms-chip" data-cam="right_pillar" id="chip_right_pillar" style="display:none" onclick="setCamView('right_pillar')">R Pillar</button>
+                <button type="button" class="ms-chip" data-cam="grid4" onclick="setCamView('grid4')">2×2</button>
+                <button type="button" class="ms-chip" data-cam="grid6" onclick="setCamView('grid6')">6-Cam</button>
               </div>
 
-              <!-- Video Stage (Single Focused Camera on Phone, or 2x2 Grid) -->
-              <div id="camGrid" class="cam-grid">
-                <div class="cam-tile" id="tile_front" onclick="onCamTileTap('front')"><span class="cam-label">Front</span><video id="vid_front" muted playsinline></video></div>
-                <div class="cam-tile mirror" id="tile_back" onclick="onCamTileTap('back')"><span class="cam-label">Rear</span><video id="vid_back" muted playsinline></video></div>
-                <div class="cam-tile mirror" id="tile_left_repeater" onclick="onCamTileTap('left_repeater')"><span class="cam-label">Left</span><video id="vid_left_repeater" muted playsinline></video></div>
-                <div class="cam-tile mirror" id="tile_right_repeater" onclick="onCamTileTap('right_repeater')"><span class="cam-label">Right</span><video id="vid_right_repeater" muted playsinline></video></div>
+              <!-- Video Stage (Single Camera, 2×2 Classic Grid, or 6-Cam HW4 Spatial Grid) -->
+              <div id="camGrid" class="cam-grid grid-4">
+                <div class="cam-tile pillar" id="tile_left_pillar" onclick="onCamTileTap('left_pillar')"><span class="cam-label">L Pillar</span><video id="vid_left_pillar" muted playsinline preload="metadata"></video></div>
+                <div class="cam-tile" id="tile_front" onclick="onCamTileTap('front')"><span class="cam-label">Front</span><video id="vid_front" muted playsinline preload="metadata"></video></div>
+                <div class="cam-tile pillar" id="tile_right_pillar" onclick="onCamTileTap('right_pillar')"><span class="cam-label">R Pillar</span><video id="vid_right_pillar" muted playsinline preload="metadata"></video></div>
+                <div class="cam-tile mirror" id="tile_left_repeater" onclick="onCamTileTap('left_repeater')"><span class="cam-label">Left</span><video id="vid_left_repeater" muted playsinline preload="metadata"></video></div>
+                <div class="cam-tile mirror" id="tile_back" onclick="onCamTileTap('back')"><span class="cam-label">Rear</span><video id="vid_back" muted playsinline preload="metadata"></video></div>
+                <div class="cam-tile mirror" id="tile_right_repeater" onclick="onCamTileTap('right_repeater')"><span class="cam-label">Right</span><video id="vid_right_repeater" muted playsinline preload="metadata"></video></div>
               </div>
 
-              <!-- Timeline Scrubber -->
+              <!-- Clean Scrubber -->
               <div class="cam-scrub-row">
                 <span id="vTimeCur" class="cam-time">0:00</span>
                 <input id="vScrub" type="range" min="0" max="60" value="0" step="0.2" oninput="scrubViewer(this.value)" />
                 <span id="vTimeDur" class="cam-time" style="text-align:right">0:00</span>
               </div>
 
-              <!-- One-Thumb Transport Controls -->
+              <!-- One-Thumb Transport + Clean Minute Stepper (Always Centered) -->
               <div class="cam-transport">
                 <button id="vSpeedBtn" type="button" class="cam-skip-btn" onclick="cycleViewerSpeed()">1x</button>
                 <div class="cam-trans-mid">
@@ -1364,33 +1518,57 @@
                   <button id="vPlayBtn" type="button" class="cam-play-main" aria-label="Play or Pause" onclick="toggleViewerPlay()"></button>
                   <button type="button" class="cam-skip-btn" onclick="skipViewer(10)">+10s</button>
                 </div>
-                <span id="vSegCount" style="font-size:0.74rem;color:#71717a;min-width:44px;text-align:right"></span>
+                <div>
+                  <div id="vSegStepper" class="cam-seg-step" style="display:none">
+                    <button id="vSegPrev" type="button" title="Previous minute" onclick="stepViewerSegment(-1)">‹</button>
+                    <span id="vSegCount">1/1</span>
+                    <button id="vSegNext" type="button" title="Next minute" onclick="stepViewerSegment(1)">›</button>
+                  </div>
+                </div>
               </div>
 
-              <!-- Segment Pills (Shown when event has >1 minute segment) -->
-              <div id="vSegChips" class="ms-chips" style="display:none;margin-top:10px"></div>
-
-              <!-- Compact Event Info & Share Strip -->
-              <div id="viewerMetaBar" class="cam-meta-foot">
-                <div style="min-width:0;flex:1">
-                  <div id="viewerEventTitle" style="font-size:0.88rem;font-weight:500;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">—</div>
-                  <div id="viewerEventLoc" style="font-size:0.76rem;color:#a1a1aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">—</div>
+              <!-- Interactive Recording Location Map -->
+              <div id="viewerMapCard" class="cam-map-card" style="display:none">
+                <div class="cam-map-head">
+                  <div class="cam-map-loc">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ff5b4d" stroke-width="2.2" style="flex-shrink:0"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                    <span id="viewerMapLabel">Recording location</span>
+                  </div>
+                  <div class="row" style="gap:6px">
+                    <a id="viewerMapExt" href="#" target="_blank" rel="noopener" class="ms-chip" style="height:26px;padding:0 10px;font-size:0.74rem;text-decoration:none">Maps ↗</a>
+                    <button id="viewerMapToggleBtn" type="button" class="ms-chip" style="height:26px;padding:0 10px;font-size:0.74rem" onclick="toggleViewerMap()">Hide</button>
+                  </div>
                 </div>
-                <div class="row" style="gap:6px">
-                  <a id="viewerMapBtn" href="#" target="_blank" rel="noopener" class="ms-chip" style="display:none;text-decoration:none">Maps</a>
-                  <button type="button" class="ms-chip" onclick="exportCurrentClip('zip')">ZIP</button>
-                  <button id="exportGridBtn" type="button" class="ms-chip active" onclick="exportCurrentClip('grid')">2×2 MP4</button>
+                <div id="viewerMapBox" class="cam-map-box">
+                  <div id="viewerMapTiles" class="cam-map-tiles"></div>
+                  <div class="cam-map-pulse"></div>
+                  <svg class="cam-map-pin" width="28" height="34" viewBox="0 0 28 34" fill="none">
+                    <path d="M14 1C6.82 1 1 6.82 1 14c0 9.6 13 19 13 19s13-9.4 13-19C27 6.82 21.18 1 14 1z" fill="#FF3B30" stroke="#FFFFFF" stroke-width="2"/>
+                    <circle cx="14" cy="13.5" r="4.5" fill="#FFFFFF"/>
+                  </svg>
+                  <div class="cam-map-zoom">
+                    <button type="button" title="Zoom in" onclick="zoomViewerMap(1)">+</button>
+                    <button type="button" title="Zoom out" onclick="zoomViewerMap(-1)">−</button>
+                  </div>
+                  <span id="viewerMapCoords" class="cam-map-attr">© OSM · CARTO</span>
                 </div>
               </div>
             </div>
 
-            <!-- Horizontal Clips Strip -->
-            <div id="viewerStripWrap" style="display:none">
-              <div class="between" style="margin-bottom:8px">
-                <h3 style="margin:0;font-size:0.9rem">Recorded Clips</h3>
-                <span id="viewerClipCount" class="sub" style="margin:0"></span>
+            <!-- Date-Grouped Recorded Clips Browser -->
+            <div id="viewerStripWrap" class="clips-card" style="display:none">
+              <div class="clips-toolbar">
+                <div class="ms-chips" id="clipTypeFilters" style="margin-top:0">
+                  <button type="button" class="ms-chip active" data-ctype="all" onclick="setClipTypeFilter('all')">All</button>
+                  <button type="button" class="ms-chip" data-ctype="SentryClips" onclick="setClipTypeFilter('SentryClips')">Sentry</button>
+                  <button type="button" class="ms-chip" data-ctype="SavedClips" onclick="setClipTypeFilter('SavedClips')">Saved</button>
+                </div>
+                <select id="clipDateFilter" class="clips-date-sel" onchange="onClipDateFilterChange(this.value)"></select>
               </div>
-              <div id="viewerEventStrip" class="ev-strip"></div>
+              <div id="viewerEventGroups"></div>
+              <div id="viewerShowMoreWrap" style="display:none;text-align:center;margin-top:12px">
+                <button type="button" class="ms-chip" onclick="showMoreClipDays()" id="viewerShowMoreBtn">Show older days</button>
+              </div>
             </div>
           </div>
 
@@ -1550,6 +1728,13 @@
                   <div class="form-grid" style="margin-bottom:8px">
                     <div><label>Library</label><select id="abs_lib" onchange="saveABSSettings(true)"></select></div>
                     <div><label>Collection / Shelf</label><select id="abs_col" onchange="saveABSSettings(false)"></select></div>
+                    <div style="grid-column:1/-1">
+                      <label>Car USB Folder Layout</label>
+                      <select id="abs_layout" onchange="saveABSSettings(false, true)">
+                        <option value="series">Series / Book (Recommended — /Audiobooks/Harry Potter/01 - Book/)</option>
+                        <option value="author">Author / Series / Book (/Audiobooks/Author/Harry Potter/01 - Book/)</option>
+                      </select>
+                    </div>
                   </div>
                   <div class="switch-row">
                     <div><div class="switch-title">Auto-grab "In Progress" books</div><div class="switch-desc">Downloads books you start listening to in Audiobookshelf.</div></div>
@@ -1560,7 +1745,7 @@
                     <label class="switch"><input type="checkbox" id="abs_auto_col" onchange="saveABSSettings(false)" /><span class="slider"></span></label>
                   </div>
                   <div class="switch-row">
-                    <div><div class="switch-title">Split single-file books into chapters</div><div class="switch-desc">Losslessly splits long .m4a/.m4b books into chapter tracks and renames .m4b → .m4a for Tesla.</div></div>
+                    <div><div class="switch-title">Optimize audiobooks for Tesla</div><div class="switch-desc">Splits single-file books into chapters, renames .m4b → .m4a, and auto-converts Dolby Atmos / surround audio to stereo AAC.</div></div>
                     <label class="switch"><input type="checkbox" id="abs_split_ch" checked onchange="saveABSSettings(false)" /><span class="slider"></span></label>
                   </div>
                 </div>
@@ -1575,9 +1760,12 @@
             </div>
 
             <div class="ms-pl-card">
-              <div class="between" style="margin-bottom:10px">
-                <h2 style="margin:0;color:#ffffff">Car Audiobook Queue</h2>
-                <span class="sub" style="margin:0"><code>/Audiobooks/Author/Book/</code></span>
+              <div class="between" style="margin-bottom:10px;gap:8px">
+                <div>
+                  <h2 style="margin:0;color:#ffffff">Car Audiobook Queue</h2>
+                  <div id="absLayoutHint" class="sub" style="margin:2px 0 0"><code>/Audiobooks/Series/01 - Book/</code></div>
+                </div>
+                <button id="absOrgBtn" type="button" class="ms-chip" onclick="reorganizeABSBooks()" title="Move downloaded books into clean Series folders without re-downloading">Organize Folders</button>
               </div>
 
               <!-- In-Browser Audiobook Preview Player -->
@@ -1951,6 +2139,38 @@
 
   <!-- ══════════ MODALS (ZERO NATIVE PROMPTS) ══════════ -->
 
+  <!-- Download Clip Stream Picker Modal -->
+  <div id="modal-download-clip" class="modal-backdrop" onclick="if(event.target===this)closeModal('modal-download-clip')">
+    <div class="modal" style="max-width:460px">
+      <div class="modal-head">
+        <h2>Download Clip</h2>
+        <button class="icon-btn" onclick="closeModal('modal-download-clip')">✕</button>
+      </div>
+      <div id="dlClipSub" class="sub" style="margin-bottom:14px">Choose a single camera stream or all cameras combined.</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button type="button" class="dl-opt-btn" onclick="downloadClipStream('grid')">
+          <div>
+            <div id="dlGridLabel">All Cameras (Grid MP4)</div>
+            <div class="sub">Ready-to-share composite video of all recorded cameras</div>
+          </div>
+          <span class="pill accent">MP4</span>
+        </button>
+        <button type="button" class="dl-opt-btn" onclick="downloadClipStream('zip')">
+          <div>
+            <div>All Cameras (Original Files)</div>
+            <div class="sub">Instant lossless archive of every raw camera MP4</div>
+          </div>
+          <span class="pill">ZIP</span>
+        </button>
+      </div>
+      <div class="eyebrow" style="margin:16px 0 4px">Single Camera Stream (Instant MP4)</div>
+      <div id="dlAngleButtons" class="dl-stream-grid"></div>
+      <div class="modal-foot">
+        <button class="btn secondary small" onclick="closeModal('modal-download-clip')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Edit Song Tag Modal -->
   <div id="modal-tag" class="modal-backdrop" onclick="if(event.target===this)closeModal('modal-tag')">
     <div class="modal">
@@ -1989,6 +2209,32 @@
       <div class="modal-foot">
         <button class="btn secondary small" onclick="closeModal('modal-playlist')">Cancel</button>
         <button class="btn small" onclick="createYTPlaylist()">Create Playlist</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Audiobook Series Folder Modal -->
+  <div id="modal-abs-series" class="modal-backdrop" onclick="if(event.target===this)closeModal('modal-abs-series')">
+    <div class="modal">
+      <div class="modal-head">
+        <h2>Move to Series Folder</h2>
+        <button class="icon-btn" onclick="closeModal('modal-abs-series')">✕</button>
+      </div>
+      <div id="absSeriesBookLabel" class="sub" style="margin-bottom:14px">Organizes this audiobook into a Tesla-friendly folder immediately without re-downloading.</div>
+      <div class="form-grid">
+        <div>
+          <label>Series Folder (blank = Standalone)</label>
+          <input id="ab_series" list="absSeriesSuggestions" placeholder="e.g. Harry Potter, Percy Jackson" />
+          <datalist id="absSeriesSuggestions"></datalist>
+        </div>
+        <div>
+          <label>Book # (optional)</label>
+          <input id="ab_seq" placeholder="e.g. 1, 2, 3" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn secondary small" onclick="closeModal('modal-abs-series')">Cancel</button>
+        <button class="btn small" onclick="submitEditABSSeries()">Move Folder</button>
       </div>
     </div>
   </div>
@@ -3101,6 +3347,11 @@
         document.getElementById("abs_auto_inprog").checked = !!absConn.auto_grab_in_progress;
         document.getElementById("abs_auto_col").checked = !!absConn.auto_grab_collection;
         document.getElementById("abs_split_ch").checked = absConn.split_chapters !== false;
+        const layout = absConn.folder_layout === "author" ? "author" : "series";
+        document.getElementById("abs_layout").value = layout;
+        document.getElementById("absLayoutHint").innerHTML = layout === "author"
+          ? "<code>/Audiobooks/Author/Series/01 - Book/</code>"
+          : "<code>/Audiobooks/Series/01 - Book/</code>";
 
         if (absConn.server_url) {
           document.getElementById("absConnTitle").textContent = "Audiobookshelf Connected";
@@ -3112,11 +3363,67 @@
       } catch (e) {}
     }
 
+    const ICON_FOLDER = '<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+    let editingABSSeriesId = null;
+
+    function openEditABSSeriesModal(itemId, title, series, seq) {
+      editingABSSeriesId = itemId;
+      document.getElementById("absSeriesBookLabel").textContent = title || "Move audiobook into a car series folder";
+      document.getElementById("ab_series").value = series || "";
+      document.getElementById("ab_seq").value = seq || "";
+      const uniq = [...new Set(absQueueBooks.map(b => (b.series || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      document.getElementById("absSeriesSuggestions").innerHTML = uniq.map(s => `<option value="${escapeHtml(s)}"></option>`).join("");
+      openModal("modal-abs-series");
+      setTimeout(() => document.getElementById("ab_series").focus(), 50);
+    }
+
+    async function submitEditABSSeries() {
+      if (!editingABSSeriesId) return;
+      const series = document.getElementById("ab_series").value.trim();
+      const series_seq = document.getElementById("ab_seq").value.trim();
+      try {
+        await api("/api/media/abs/queue/" + encodeURIComponent(editingABSSeriesId), {
+          method: "PATCH", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ series, series_seq })
+        });
+        closeModal("modal-abs-series");
+        await loadABSState();
+        loadStagedMedia();
+        showToast(series ? `Moved to "${series}" folder` : "Moved to Standalone Books");
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    async function reorganizeABSBooks() {
+      const btn = document.getElementById("absOrgBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Organizing..."; }
+      try {
+        const res = await api("/api/media/abs/reorganize", { method: "POST" });
+        await loadABSState();
+        loadStagedMedia();
+        showToast(res.moved ? `Organized ${res.moved} book folder(s) into series folders` : "All audiobook folders are already organized");
+      } catch (e) { showToast(e.message, true); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = "Organize Folders"; } }
+    }
+
     function renderABSQueue(books) {
       const box = document.getElementById("absQueueList");
       if (!books.length) { box.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No audiobooks queued yet.</div>'; return; }
       const audioEl = document.getElementById("absAudioEl");
-      box.innerHTML = books.map(b => {
+
+      // Group books by Series folder so the queue mirrors your Tesla USB folders
+      const groups = new Map();
+      for (const b of books) {
+        const key = (b.series || "").trim() || "__standalone__";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(b);
+      }
+      const keys = [...groups.keys()].sort((a, b) => {
+        if (a === "__standalone__") return 1;
+        if (b === "__standalone__") return -1;
+        return a.localeCompare(b);
+      });
+
+      const renderRow = b => {
         const canPlay = (b.status === "ready" || b.status === "synced") && !!b.folder_rel;
         const isPlaying = absPlayingBookId === b.item_id && audioEl && !audioEl.paused;
 
@@ -3129,6 +3436,8 @@
         else if (b.status === "error") badge = `<span class="pill danger" title="${escapeHtml(b.error||"")}">Failed</span>`;
 
         const playArgs = `${JSON.stringify(b.item_id)},${JSON.stringify(b.title)},${JSON.stringify(b.author||"Audiobook")}`;
+        const editArgs = `${JSON.stringify(b.item_id)},${JSON.stringify(b.title)},${JSON.stringify(b.series||"")},${JSON.stringify(b.series_seq||"")}`;
+        const seqPart = b.series_seq ? `<span>#${escapeHtml(b.series_seq)}</span><span>•</span>` : "";
         return `<div class="ms-track">
           <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" onclick='playDownloadedBook(${playArgs})'` : ""}>
             <img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" loading="lazy" onerror="this.style.display='none'" />
@@ -3136,11 +3445,28 @@
           </div>
           <div class="ms-tmeta">
             <div class="ms-ttitle ${isPlaying ? 'added' : ''}" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
-            <div class="ms-tsub"><span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${b.num_files} ch</span>` : ""}</div>
+            <div class="ms-tsub">${seqPart}<span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${b.num_files} ch</span>` : ""}</div>
           </div>
           ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Listen'}" onclick='playDownloadedBook(${playArgs})'>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
+          <button class="icon-btn" title="Change Series Folder" onclick='openEditABSSeriesModal(${editArgs})'>${ICON_EDIT}</button>
           ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
           <button class="icon-btn danger" title="Remove" onclick="removeABSBook('${b.item_id}')">${ICON_TRASH}</button>
+        </div>`;
+      };
+
+      box.innerHTML = keys.map(key => {
+        const list = groups.get(key).slice().sort((a, b) => {
+          const na = parseFloat(a.series_seq), nb = parseFloat(b.series_seq);
+          if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+          return (a.title || "").localeCompare(b.title || "");
+        });
+        const label = key === "__standalone__" ? "Standalone Books" : key;
+        return `<div class="abs-series-group">
+          <div class="abs-series-head">
+            <div class="abs-series-head-left">${ICON_FOLDER}<span>${escapeHtml(label)}</span></div>
+            <span class="abs-series-cnt">${list.length} book${list.length === 1 ? "" : "s"}</span>
+          </div>
+          ${list.map(renderRow).join("")}
         </div>`;
       }).join("");
     }
@@ -3178,13 +3504,19 @@
     function populateABSCols(cols) {
       document.getElementById("abs_col").innerHTML = '<option value="">None</option>' + (cols||[]).map(c => `<option value="${c.id}" ${c.id===absConn?.collection_id?'selected':''}>${escapeHtml(c.name)} (${c.book_count})</option>`).join("");
     }
-    async function saveABSSettings(reloadCols) {
+    async function saveABSSettings(reloadCols, autoReorg) {
       if (!absConn) return;
-      const next = { ...absConn, library_id: document.getElementById("abs_lib").value, collection_id: document.getElementById("abs_col").value, auto_grab_in_progress: document.getElementById("abs_auto_inprog").checked, auto_grab_collection: document.getElementById("abs_auto_col").checked, split_chapters: document.getElementById("abs_split_ch").checked };
+      const next = { ...absConn, library_id: document.getElementById("abs_lib").value, collection_id: document.getElementById("abs_col").value, auto_grab_in_progress: document.getElementById("abs_auto_inprog").checked, auto_grab_collection: document.getElementById("abs_auto_col").checked, split_chapters: document.getElementById("abs_split_ch").checked, folder_layout: document.getElementById("abs_layout").value };
       try {
         const res = await api("/api/media/abs/settings", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(next) });
         absConn = res.connection; if (reloadCols) populateABSCols(res.collections || []);
-        showToast("Auto-grab rules updated"); await browseABS(absBrowseMode); setTimeout(loadABSState, 400);
+        if (autoReorg) {
+          await reorganizeABSBooks();
+        } else {
+          showToast("Audiobook rules updated");
+          await browseABS(absBrowseMode);
+          setTimeout(loadABSState, 400);
+        }
       } catch (e) { showToast(e.message, true); }
     }
     function renderABSBrowseGrid() {
@@ -3485,23 +3817,107 @@
       catch (e) { showToast(e.message, true); }
     }
 
-    // ─── Dashcam Viewer (Mobile-First Tesla-Style Player), Events, Speed Test & Logs ───
+    // ─── Dashcam Viewer (Mobile-First Tesla-Style Player, 6-Cam HW4, Map & Date Groups) ───
     let viewerEvents = [], viewerMaster = null, viewerEventIdx = 0, viewerSegIdx = 0;
-    let viewerSpeedIdx = 1, viewerCamMode = window.innerWidth <= 768 ? "front" : "grid";
+    let viewerSpeedIdx = 1, viewerCamMode = window.innerWidth <= 768 ? "front" : "grid4";
+    let clipTypeFilter = "all", clipDateFilter = "recent", clipDaysShown = 3;
+    let expandedClipDays = new Set(), viewerMapHidden = false, viewerMapZoom = 16, viewerMapLat = null, viewerMapLon = null;
     const viewerSpeeds = [0.5, 1, 2, 4];
-    const camAngles = ["front", "back", "left_repeater", "right_repeater"];
+    const camAngles = ["front", "back", "left_repeater", "right_repeater", "left_pillar", "right_pillar"];
+    const camAngleLabels = {
+      front: "Front",
+      back: "Rear",
+      left_repeater: "Left Repeater",
+      right_repeater: "Right Repeater",
+      left_pillar: "Left Pillar",
+      right_pillar: "Right Pillar"
+    };
+
+    // Parse Tesla's wall-clock "YYYY-MM-DD HH:MM:SS UTC" without shifting local car time
+    function parseClipLocalDate(raw) {
+      const m = String(raw || "").match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+      if (!m) return null;
+      return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), parseInt(m[4], 10), parseInt(m[5], 10));
+    }
+    function clipDayKey(ev) {
+      const m = String(ev?.event_time || "").match(/(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : "Unknown";
+    }
+    function fmtClipDayHeading(dayKey) {
+      const m = dayKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return dayKey;
+      const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const diffDays = Math.round((today - d) / 86400000);
+      if (diffDays === 0) return "Today";
+      if (diffDays === 1) return "Yesterday";
+      return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    }
+    function fmtClipClock(raw) {
+      const d = parseClipLocalDate(raw);
+      if (!d) return "";
+      return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    }
+    function fmtClipFriendlyWhen(ev) {
+      const day = fmtClipDayHeading(clipDayKey(ev));
+      const clock = fmtClipClock(ev?.event_time);
+      return clock ? `${day} · ${clock}` : day;
+    }
+
+    function visibleCamAngles(mode) {
+      if (mode === "grid6") return camAngles;
+      if (mode === "grid4") return ["front", "back", "left_repeater", "right_repeater"];
+      return [mode];
+    }
 
     function setCamView(mode) {
+      const wasPlaying = viewerMaster && !viewerMaster.paused;
+      const prevTime = viewerMaster?.currentTime || 0;
+      const prevDur = viewerMaster?.duration || 0;
       viewerCamMode = mode;
       const grid = document.getElementById("camGrid");
       if (grid) {
-        grid.classList.toggle("single", mode !== "grid");
+        const isSingle = mode !== "grid4" && mode !== "grid6";
+        grid.classList.toggle("single", isSingle);
+        grid.classList.toggle("grid-4", mode === "grid4");
+        grid.classList.toggle("grid-6", mode === "grid6");
         camAngles.forEach(a => document.getElementById("tile_" + a)?.classList.toggle("focused", a === mode));
       }
       document.querySelectorAll("#camModeChips .ms-chip").forEach(b => b.classList.toggle("active", b.dataset.cam === mode));
+
+      // Pause hidden streams (huge iOS Safari decode savings) and sync/resume newly visible streams
+      const vis = new Set(visibleCamAngles(mode));
+      const ev = viewerEvents[viewerEventIdx];
+      const seg = ev?.segments?.[viewerSegIdx];
+      const spd = viewerSpeeds[viewerSpeedIdx] || 1;
+      camAngles.forEach(a => {
+        const v = document.getElementById("vid_" + a);
+        if (!v) return;
+        if (!vis.has(a)) {
+          if (!v.paused) v.pause();
+          return;
+        }
+        const f = seg?.angles?.[a];
+        if (f && !v.dataset.loaded) {
+          bindViewerVideo(v, ev, f, spd);
+        }
+        if (v.src && prevTime > 0 && v.duration) {
+          const target = prevDur > 0 ? Math.max(0, Math.min(v.duration, prevTime - (prevDur - v.duration))) : Math.min(v.duration, prevTime);
+          if (Math.abs(v.currentTime - target) > 0.35) v.currentTime = target;
+        }
+        if (wasPlaying && v.src) v.play().catch(() => {});
+      });
+      // Re-pick master among visible loaded videos
+      let best = null;
+      for (const a of vis) {
+        const v = document.getElementById("vid_" + a);
+        if (v && v.src && (!best || (v.duration || 0) > (best.duration || 0))) best = v;
+      }
+      if (best) viewerMaster = best;
     }
     function onCamTileTap(angle) {
-      if (viewerCamMode === "grid") {
+      if (viewerCamMode === "grid4" || viewerCamMode === "grid6") {
         setCamView(angle);
       } else {
         toggleViewerPlay();
@@ -3511,26 +3927,171 @@
       const btn = document.getElementById("vPlayBtn");
       if (btn) btn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
     }
-    function renderViewerEventStrip() {
-      const strip = document.getElementById("viewerEventStrip");
+    function toggleViewerMap() {
+      viewerMapHidden = !viewerMapHidden;
+      const box = document.getElementById("viewerMapBox");
+      const btn = document.getElementById("viewerMapToggleBtn");
+      if (box) box.style.display = viewerMapHidden ? "none" : "block";
+      if (btn) btn.textContent = viewerMapHidden ? "Show" : "Hide";
+    }
+    function zoomViewerMap(delta) {
+      viewerMapZoom = Math.max(13, Math.min(18, viewerMapZoom + delta));
+      if (viewerMapLat !== null && viewerMapLon !== null) renderViewerMapTiles(viewerMapLat, viewerMapLon, viewerMapZoom);
+    }
+    function renderViewerMapTiles(lat, lon, z) {
+      const tilesEl = document.getElementById("viewerMapTiles");
+      if (!tilesEl) return;
+      const n = Math.pow(2, z);
+      const fx = ((lon + 180) / 360) * n;
+      const latRad = (lat * Math.PI) / 180;
+      const fy = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+      const cx = Math.floor(fx), cy = Math.floor(fy);
+      const ox = (fx - cx) * 256, oy = (fy - cy) * 256;
+      tilesEl.style.marginLeft = `${-(256 + ox).toFixed(1)}px`;
+      tilesEl.style.marginTop = `${-(256 + oy).toFixed(1)}px`;
+
+      let html = "";
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const tx = ((cx + dx) % n + n) % n;
+          const ty = cy + dy;
+          if (ty < 0 || ty >= n) { html += "<div></div>"; continue; }
+          const primary = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
+          const fallback = `https://a.tile.openstreetmap.fr/hot/${z}/${tx}/${ty}.png`;
+          html += `<img src="${primary}" alt="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallback}';}else{this.style.visibility='hidden';}" />`;
+        }
+      }
+      tilesEl.innerHTML = html;
+      document.getElementById("viewerMapCoords").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} · © OSM`;
+    }
+    function updateViewerMap(ev) {
+      const card = document.getElementById("viewerMapCard");
+      const box = document.getElementById("viewerMapBox");
+      const ext = document.getElementById("viewerMapExt");
+      const lbl = document.getElementById("viewerMapLabel");
+      const lat = parseFloat(ev?.est_lat), lon = parseFloat(ev?.est_lon);
+      if (isNaN(lat) || isNaN(lon)) {
+        card.style.display = "none";
+        viewerMapLat = null; viewerMapLon = null;
+        return;
+      }
+      viewerMapLat = lat; viewerMapLon = lon;
+      card.style.display = "block";
+      const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+      lbl.textContent = loc || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+      ext.href = ev.map_url || `https://maps.google.com/?q=${lat},${lon}`;
+      renderViewerMapTiles(lat, lon, viewerMapZoom);
+      box.style.display = viewerMapHidden ? "none" : "block";
+      document.getElementById("viewerMapToggleBtn").textContent = viewerMapHidden ? "Show" : "Hide";
+    }
+
+    function setClipTypeFilter(t) {
+      clipTypeFilter = t;
+      clipDaysShown = 3;
+      document.querySelectorAll("#clipTypeFilters .ms-chip").forEach(b => b.classList.toggle("active", b.dataset.ctype === t));
+      renderViewerEventGroups();
+    }
+    function onClipDateFilterChange(val) {
+      clipDateFilter = val;
+      if (val !== "recent" && val !== "all") expandedClipDays.add(val);
+      renderViewerEventGroups();
+    }
+    function toggleClipDayGroup(dayKey) {
+      if (expandedClipDays.has(dayKey)) expandedClipDays.delete(dayKey);
+      else expandedClipDays.add(dayKey);
+      renderViewerEventGroups();
+    }
+    function showMoreClipDays() {
+      clipDaysShown += 5;
+      renderViewerEventGroups();
+    }
+
+    function renderViewerEventGroups() {
       const wrap = document.getElementById("viewerStripWrap");
+      const box = document.getElementById("viewerEventGroups");
       if (!viewerEvents.length) { wrap.style.display = "none"; return; }
       wrap.style.display = "block";
-      document.getElementById("viewerClipCount").textContent = `${viewerEvents.length} clip${viewerEvents.length === 1 ? "" : "s"}`;
-      strip.innerHTML = viewerEvents.map((ev, i) => {
-        const isSentry = ev.folder_type === "SentryClips";
-        const shortTime = (ev.event_time || "").replace(" UTC", "").slice(5, 16);
-        return `<button type="button" class="ev-card ${i === viewerEventIdx ? 'active' : ''}" onclick="selectViewerEvent(${i})">
-          <div class="ev-thumb-wrap">
-            ${ev.has_thumb ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" loading="lazy" />` : ''}
-            <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
-          </div>
-          <div class="ev-info">
-            <div class="ev-title">${escapeHtml(ev.reason || "Clip")}</div>
-            <div class="ev-sub">${escapeHtml(shortTime)} · ${(ev.segments||[]).length}m</div>
-          </div>
-        </button>`;
+
+      // Update type pill counts
+      const sentryCnt = viewerEvents.filter(e => e.folder_type === "SentryClips").length;
+      const savedCnt = viewerEvents.filter(e => e.folder_type === "SavedClips").length;
+      document.querySelector('#clipTypeFilters [data-ctype="all"]').textContent = `All (${viewerEvents.length})`;
+      document.querySelector('#clipTypeFilters [data-ctype="SentryClips"]').textContent = `Sentry (${sentryCnt})`;
+      document.querySelector('#clipTypeFilters [data-ctype="SavedClips"]').textContent = `Saved (${savedCnt})`;
+
+      const filtered = viewerEvents.map((ev, origIdx) => ({ ev, origIdx }))
+        .filter(({ ev }) => clipTypeFilter === "all" || ev.folder_type === clipTypeFilter);
+
+      // Group filtered events by date (preserving newest-first order)
+      const byDay = new Map();
+      for (const item of filtered) {
+        const dk = clipDayKey(item.ev);
+        if (!byDay.has(dk)) byDay.set(dk, []);
+        byDay.get(dk).push(item);
+      }
+      const allDays = [...byDay.keys()];
+
+      // Populate date dropdown
+      const sel = document.getElementById("clipDateFilter");
+      const prevVal = clipDateFilter;
+      sel.innerHTML = `<option value="recent">Recent Days</option><option value="all">All Dates (${allDays.length})</option>` +
+        allDays.map(dk => `<option value="${dk}">${escapeHtml(fmtClipDayHeading(dk))} (${byDay.get(dk).length})</option>`).join("");
+      if (prevVal === "recent" || prevVal === "all" || byDay.has(prevVal)) sel.value = prevVal;
+      else { clipDateFilter = "recent"; sel.value = "recent"; }
+
+      // Auto-expand the newest day + the currently selected clip's day if nothing expanded yet
+      if (expandedClipDays.size === 0 && allDays.length > 0) {
+        expandedClipDays.add(allDays[0]);
+      }
+      const activeEv = viewerEvents[viewerEventIdx];
+      if (activeEv) expandedClipDays.add(clipDayKey(activeEv));
+
+      let visibleDays = allDays;
+      if (clipDateFilter === "recent") visibleDays = allDays.slice(0, clipDaysShown);
+      else if (clipDateFilter !== "all") visibleDays = byDay.has(clipDateFilter) ? [clipDateFilter] : [];
+
+      if (!visibleDays.length) {
+        box.innerHTML = '<div class="empty-state" style="color:#a1a1aa;padding:20px 10px">No clips match this filter.</div>';
+        document.getElementById("viewerShowMoreWrap").style.display = "none";
+        return;
+      }
+
+      box.innerHTML = visibleDays.map(dk => {
+        const items = byDay.get(dk) || [];
+        const isOpen = clipDateFilter !== "recent" && clipDateFilter !== "all" ? true : expandedClipDays.has(dk);
+        const rowsHtml = isOpen ? `<div class="clip-day-list">${items.map(({ ev, origIdx }) => {
+          const isSentry = ev.folder_type === "SentryClips";
+          const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+          const segs = (ev.segments || []).length;
+          return `<button type="button" class="clip-row ${origIdx === viewerEventIdx ? 'active' : ''}" onclick="selectViewerEvent(${origIdx}, true)">
+            <div class="clip-row-thumb">
+              ${ev.has_thumb ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" loading="lazy" />` : ''}
+              <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
+            </div>
+            <div class="clip-row-meta">
+              <div class="clip-row-title">${escapeHtml(ev.reason || "Dashcam Clip")}</div>
+              <div class="clip-row-sub">${escapeHtml(fmtClipClock(ev.event_time))}${loc ? " · " + escapeHtml(loc) : ""}${segs > 1 ? " · " + segs + "m" : ""}</div>
+            </div>
+          </button>`;
+        }).join("")}</div>` : "";
+        return `<div class="clip-day-group">
+          <button type="button" class="clip-day-head" onclick="toggleClipDayGroup('${dk}')">
+            <span>${escapeHtml(fmtClipDayHeading(dk))}</span>
+            <span style="font-size:0.74rem;font-weight:500;color:#a1a1aa">${items.length} clip${items.length === 1 ? "" : "s"} ${isOpen ? "▾" : "▸"}</span>
+          </button>
+          ${rowsHtml}
+        </div>`;
       }).join("");
+
+      const moreWrap = document.getElementById("viewerShowMoreWrap");
+      if (clipDateFilter === "recent" && allDays.length > visibleDays.length) {
+        const remDays = allDays.length - visibleDays.length;
+        const remClips = allDays.slice(visibleDays.length).reduce((acc, dk) => acc + (byDay.get(dk)?.length || 0), 0);
+        moreWrap.style.display = "block";
+        document.getElementById("viewerShowMoreBtn").textContent = `Show older dates (+${remDays} day${remDays === 1 ? "" : "s"}, ${remClips} clips)`;
+      } else {
+        moreWrap.style.display = "none";
+      }
     }
 
     async function loadEvents() {
@@ -3568,49 +4129,88 @@
       emptyBox.style.display = "none";
       playerCard.style.display = "block";
       if (viewerEventIdx >= viewerEvents.length) viewerEventIdx = 0;
-      selectViewerEvent(viewerEventIdx);
+      selectViewerEvent(viewerEventIdx, false);
     }
     async function refreshViewerSnapshot() { try { await api("/api/viewer/refresh", { method: "POST" }); showToast("Snapshot refreshed"); loadViewerEvents(); loadStatus(); } catch (e) { showToast(e.message, true); } }
-    function selectViewerEvent(idx) {
+    function selectViewerEvent(idx, scrollTop) {
       if (typeof idx === "number") viewerEventIdx = idx;
       const ev = viewerEvents[viewerEventIdx];
-      renderViewerEventStrip();
+      renderViewerEventGroups();
       if (!ev) return;
 
-      document.getElementById("viewerEventTitle").textContent = `${ev.reason} · ${ev.camera}`;
+      const isSentry = ev.folder_type === "SentryClips";
+      const badge = document.getElementById("viewerTypeBadge");
+      badge.textContent = isSentry ? "Sentry" : "Saved";
+      badge.className = "pill " + (isSentry ? "danger" : "accent");
+      document.getElementById("viewerEventTitle").textContent = ev.reason || "Dashcam Clip";
       const loc = [ev.street, ev.city].filter(Boolean).join(", ");
-      document.getElementById("viewerEventLoc").textContent = `${(ev.event_time || "").replace(" UTC", "")}${loc ? " · " + loc : ""}`;
-      const mapBtn = document.getElementById("viewerMapBtn");
-      if (ev.map_url) { mapBtn.href = ev.map_url; mapBtn.style.display = "inline-flex"; }
-      else { mapBtn.style.display = "none"; }
+      const subParts = [fmtClipFriendlyWhen(ev)];
+      if (loc) subParts.push(loc);
+      if (ev.camera && ev.camera !== "Unknown") subParts.push(ev.camera + " Cam");
+      document.getElementById("viewerEventLoc").textContent = subParts.join(" · ");
+      updateViewerMap(ev);
 
       const segs = ev.segments || [];
       viewerSegIdx = Math.max(0, segs.length - 1); // Start on final trigger minute
-      document.getElementById("vSegCount").textContent = segs.length ? `${viewerSegIdx + 1}/${segs.length}` : "";
-      const segBox = document.getElementById("vSegChips");
-      if (segs.length > 1) {
-        segBox.style.display = "flex";
-        segBox.innerHTML = segs.map((s, i) => `<button type="button" class="ms-chip ${i === viewerSegIdx ? 'active' : ''}" onclick="selectViewerSegment(${i})">${escapeHtml((s.timestamp || "").slice(11).replace(/-/g, ":") || ("Clip " + (i + 1)))}</button>`).join("");
-      } else {
-        segBox.style.display = "none";
+      updateViewerSegStepper();
+      loadViewerSegment();
+      if (scrollTop) {
+        document.getElementById("viewerPlayerCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
       }
-      loadViewerSegment();
     }
-    function selectViewerSegment(i) {
-      viewerSegIdx = i;
-      const ev = viewerEvents[viewerEventIdx];
-      const segs = ev?.segments || [];
-      document.getElementById("vSegCount").textContent = segs.length ? `${viewerSegIdx + 1}/${segs.length}` : "";
-      document.querySelectorAll("#vSegChips .ms-chip").forEach((b, idx) => b.classList.toggle("active", idx === i));
-      loadViewerSegment();
+    function updateViewerSegStepper() {
+      const segs = viewerEvents[viewerEventIdx]?.segments || [];
+      const stepper = document.getElementById("vSegStepper");
+      if (segs.length > 1) {
+        stepper.style.display = "inline-flex";
+        document.getElementById("vSegCount").textContent = `${viewerSegIdx + 1}/${segs.length}`;
+        document.getElementById("vSegPrev").disabled = viewerSegIdx <= 0;
+        document.getElementById("vSegNext").disabled = viewerSegIdx >= segs.length - 1;
+      } else {
+        stepper.style.display = "none";
+      }
     }
-    function exportCurrentClip(mode) {
+    function stepViewerSegment(delta) {
+      const segs = viewerEvents[viewerEventIdx]?.segments || [];
+      const next = viewerSegIdx + delta;
+      if (next < 0 || next >= segs.length) return;
+      viewerSegIdx = next;
+      updateViewerSegStepper();
+      loadViewerSegment(true);
+    }
+
+    function openDownloadClipModal() {
       const ev = viewerEvents[viewerEventIdx];
       const seg = ev?.segments?.[viewerSegIdx];
-      if (!ev || !seg) { showToast("Select a clip segment first", true); return; }
-      const url = `/api/viewer/export?key=${encodeURIComponent(ev.key)}&segment=${encodeURIComponent(seg.timestamp)}&mode=${encodeURIComponent(mode)}`;
-      if (mode === "grid") showToast("Rendering 2×2 composite MP4 via ffmpeg — download will start shortly...");
-      window.location.href = url;
+      if (!ev || !seg) { showToast("Select a clip first", true); return; }
+      const segs = ev.segments || [];
+      const hasPillars = !!(seg.angles?.left_pillar || seg.angles?.right_pillar);
+      document.getElementById("dlClipSub").textContent = `${ev.reason || "Clip"} · ${fmtClipFriendlyWhen(ev)}${segs.length > 1 ? ` · Min ${viewerSegIdx + 1} of ${segs.length}` : ""}`;
+      document.getElementById("dlGridLabel").textContent = hasPillars ? "All Cameras (6-Cam Grid MP4)" : "All Cameras (2×2 Grid MP4)";
+
+      const avail = camAngles.filter(a => !!seg.angles?.[a]);
+      document.getElementById("dlAngleButtons").innerHTML = avail.length ? avail.map(a => `
+        <button type="button" class="dl-opt-btn" onclick="downloadClipStream('angle','${a}')">
+          <span>${escapeHtml(camAngleLabels[a] || a)}</span>
+          <span class="pill" style="font-size:10px">MP4</span>
+        </button>`).join("") : '<div class="sub">No individual streams available.</div>';
+      openModal("modal-download-clip");
+    }
+    function downloadClipStream(mode, angle) {
+      const ev = viewerEvents[viewerEventIdx];
+      const seg = ev?.segments?.[viewerSegIdx];
+      if (!ev || !seg) return;
+      closeModal("modal-download-clip");
+      const hasPillars = !!(seg.angles?.left_pillar || seg.angles?.right_pillar);
+      const params = new URLSearchParams({ key: ev.key, segment: seg.timestamp, mode });
+      if (mode === "angle" && angle) params.set("angle", angle);
+      if (mode === "grid") {
+        if (viewerCamMode === "grid6" || hasPillars) params.set("layout", "6");
+        showToast(`Rendering ${hasPillars || viewerCamMode === "grid6" ? "6-camera" : "2×2"} composite MP4 — download will start shortly...`);
+      } else if (mode === "angle") {
+        showToast(`Downloading ${camAngleLabels[angle] || angle} camera MP4...`);
+      }
+      window.location.href = "/api/viewer/export?" + params.toString();
     }
 
     // ─── Tesla Lock Chime, Boombox & LightShow Studio ───
@@ -3701,7 +4301,51 @@
         loadTeslaStudio(); loadStatus();
       } catch (e) { showToast(e.message, true); }
     }
-    function loadViewerSegment() {
+    function bindViewerVideo(v, ev, filename, spd) {
+      v.dataset.loaded = "1";
+      v.src = `/api/viewer/video?key=${encodeURIComponent(ev.key)}&file=${encodeURIComponent(filename)}`;
+      v.playbackRate = spd;
+      v.onloadedmetadata = () => {
+        const vis = new Set(visibleCamAngles(viewerCamMode));
+        const angle = v.id.replace("vid_", "");
+        if (vis.has(angle) && (!viewerMaster || !vis.has(viewerMaster.id.replace("vid_", "")) || v.duration > (viewerMaster.duration || 0))) {
+          viewerMaster = v;
+          document.getElementById("vScrub").max = v.duration || 60;
+          document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
+        }
+        // If playback is already running (e.g. Rear took longer to buffer on iOS), sync & start it
+        if (viewerMaster && viewerMaster !== v && !viewerMaster.paused) {
+          const t = Math.max(0, Math.min(v.duration || 0, viewerMaster.currentTime - ((viewerMaster.duration || 0) - (v.duration || 0))));
+          v.currentTime = t;
+          v.play().catch(() => {});
+        }
+      };
+      v.ontimeupdate = () => {
+        if (v !== viewerMaster) return;
+        document.getElementById("vScrub").value = v.currentTime;
+        document.getElementById("vTimeCur").textContent = fmtSec(v.currentTime);
+        document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
+        const vis = visibleCamAngles(viewerCamMode);
+        vis.forEach(a2 => {
+          const o = document.getElementById("vid_" + a2);
+          if (!o || o === viewerMaster || !o.src || !o.duration) return;
+          const t = v.currentTime - (v.duration - o.duration);
+          if (t >= 0 && Math.abs(o.currentTime - t) > 0.45) o.currentTime = Math.min(o.duration, t);
+          if (!v.paused && o.paused && o.readyState >= 2) o.play().catch(() => {});
+        });
+      };
+      v.onended = () => {
+        if (v !== viewerMaster) return;
+        const segs = ev.segments || [];
+        if (viewerSegIdx + 1 < segs.length) {
+          stepViewerSegment(1);
+        } else {
+          updateViewerPlayIcon(false);
+        }
+      };
+    }
+
+    function loadViewerSegment(autoPlay) {
       const ev = viewerEvents[viewerEventIdx];
       const seg = ev?.segments?.[viewerSegIdx];
       if (!ev || !seg) return;
@@ -3712,51 +4356,65 @@
       document.getElementById("vTimeDur").textContent = "0:00";
       document.getElementById("vScrub").value = 0;
 
+      // Show pillar camera chips automatically on newer HW4 6-camera recordings
+      const hasLP = !!seg.angles?.left_pillar, hasRP = !!seg.angles?.right_pillar;
+      document.getElementById("chip_left_pillar").style.display = hasLP ? "inline-flex" : "none";
+      document.getElementById("chip_right_pillar").style.display = hasRP ? "inline-flex" : "none";
+
       let firstAvail = null;
       camAngles.forEach(a => {
-        const v = document.getElementById("vid_"+a);
-        const tile = document.getElementById("tile_"+a);
+        const f = seg.angles?.[a];
+        if (f && !firstAvail) firstAvail = a;
         const chip = document.querySelector(`#camModeChips .ms-chip[data-cam="${a}"]`);
-        v.pause();
-        const f = seg.angles[a];
+        const tile = document.getElementById("tile_" + a);
         if (chip) chip.style.opacity = f ? "1" : "0.42";
         if (tile) tile.classList.toggle("no-src", !f);
-        if (f) {
-          if (!firstAvail) firstAvail = a;
-          v.src = `/api/viewer/video?key=${encodeURIComponent(ev.key)}&file=${encodeURIComponent(f)}`;
-          v.playbackRate = spd;
-          v.onloadedmetadata = () => {
-            if (!viewerMaster || v.duration > viewerMaster.duration) {
-              viewerMaster = v;
-              document.getElementById("vScrub").max = v.duration || 60;
-              document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
-            }
-          };
-          v.ontimeupdate = () => {
-            if (v !== viewerMaster) return;
-            document.getElementById("vScrub").value = v.currentTime;
-            document.getElementById("vTimeCur").textContent = fmtSec(v.currentTime);
-            document.getElementById("vTimeDur").textContent = fmtSec(v.duration);
-            camAngles.forEach(a2 => { const o = document.getElementById("vid_"+a2); if (o===viewerMaster||!o.src||!o.duration) return; const t = v.currentTime - (v.duration - o.duration); if (t >= 0 && Math.abs(o.currentTime - t) > 0.4) o.currentTime = Math.min(o.duration, t); });
-          };
-          v.onended = () => { if (v === viewerMaster) updateViewerPlayIcon(false); };
+      });
+
+      // Pick appropriate view mode BEFORE loading streams so hidden streams aren't decoded on iOS
+      if (viewerCamMode === "grid4" && (hasLP || hasRP)) {
+        viewerCamMode = "grid6";
+      } else if (viewerCamMode !== "grid4" && viewerCamMode !== "grid6" && !seg.angles?.[viewerCamMode] && firstAvail) {
+        viewerCamMode = firstAvail;
+      }
+
+      const vis = new Set(visibleCamAngles(viewerCamMode));
+      camAngles.forEach(a => {
+        const v = document.getElementById("vid_" + a);
+        if (!v) return;
+        v.pause();
+        delete v.dataset.loaded;
+        const f = seg.angles?.[a];
+        if (f && vis.has(a)) {
+          bindViewerVideo(v, ev, f, spd);
         } else {
           v.removeAttribute("src");
           v.load();
         }
       });
 
-      // On mobile single-camera mode, auto-select an available angle if current angle is absent
-      if (viewerCamMode !== "grid" && !seg.angles[viewerCamMode] && firstAvail) {
-        setCamView(firstAvail);
-      } else {
-        setCamView(viewerCamMode);
+      // Apply visual active classes without re-triggering video seeks
+      const grid = document.getElementById("camGrid");
+      if (grid) {
+        const isSingle = viewerCamMode !== "grid4" && viewerCamMode !== "grid6";
+        grid.classList.toggle("single", isSingle);
+        grid.classList.toggle("grid-4", viewerCamMode === "grid4");
+        grid.classList.toggle("grid-6", viewerCamMode === "grid6");
+        camAngles.forEach(a => document.getElementById("tile_" + a)?.classList.toggle("focused", a === viewerCamMode));
       }
-      updateViewerPlayIcon(false);
+      document.querySelectorAll("#camModeChips .ms-chip").forEach(b => b.classList.toggle("active", b.dataset.cam === viewerCamMode));
+
+      if (autoPlay) {
+        vis.forEach(a => { const v = document.getElementById("vid_" + a); if (v && v.src) v.play().catch(() => {}); });
+        updateViewerPlayIcon(true);
+      } else {
+        updateViewerPlayIcon(false);
+      }
     }
     function toggleViewerPlay() {
+      const vis = visibleCamAngles(viewerCamMode);
       const playing = viewerMaster && !viewerMaster.paused;
-      camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (!v.src) return; playing ? v.pause() : v.play().catch(()=>{}); });
+      vis.forEach(a => { const v = document.getElementById("vid_" + a); if (!v || !v.src) return; playing ? v.pause() : v.play().catch(() => {}); });
       updateViewerPlayIcon(!playing);
     }
     function skipViewer(delta) {

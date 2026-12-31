@@ -26,6 +26,12 @@ var (
 	multiSpaceRe = regexp.MustCompile(`\s{2,}`)
 	// Channel-name suffixes that aren't part of the artist's real name
 	channelSuffixRe = regexp.MustCompile(`(?i)\s*(?:-\s*topic|vevo|official|music\s*channel|records|entertainment|indie|studios?)\s*$`)
+	// Audiobook series/edition patterns for clean car folder organization
+	unabridgedTagRe     = regexp.MustCompile(`(?i)\s*[\(\[]\s*unabridged\s*[\)\]]`)
+	bookSeqSuffixRe     = regexp.MustCompile(`(?i)(?:,\s*|\s*:\s*|\s+-\s+|\s+)book\s*#?\s*(\d+(?:\.\d+)?)\s*$`)
+	colonSeriesBookRe   = regexp.MustCompile(`(?i)^(.+?):\s+([^:()]+?)(?:,\s*|\s+)book\s*#?\s*(\d+(?:\.\d+)?)\s*$`)
+	parenSeriesBookRe   = regexp.MustCompile(`(?i)^(.+?)\s*\(\s*([^(),#]+?)(?:,\s*book\s*#?|\s+#)\s*(\d+(?:\.\d+)?)\s*\)\s*$`)
+	andTheSeriesBookRe  = regexp.MustCompile(`(?i)^(.+?)\s+and\s+the\s+.+?(?:,\s*|\s+)book\s*#?\s*(\d+(?:\.\d+)?)\s*$`)
 )
 
 // CleanTrackMetadata extracts a clean, Tesla-ready Song Title and Artist from messy
@@ -233,24 +239,100 @@ func PrepareCoverJPEG(ctx context.Context, ffmpegBin, srcImg, dstJPEG string, sq
 	return nil
 }
 
-// BuildAudiobookFolder returns a clean Tesla-friendly folder path:
-//   - Standalone book: Audiobooks/<Author>/<Book Title>
-//   - Series book:     Audiobooks/<Author>/<Series>/<01 - Book Title> (or <Book Title>)
+// InferSeriesFromTitle attempts to extract (seriesName, sequence) from common
+// audiobook title patterns when Audiobookshelf's series metadata is empty:
+//   - "The Lightning Thief: Percy Jackson, Book 1" -> ("Percy Jackson", "1")
+//   - "Dune (Dune Chronicles, Book 1)"             -> ("Dune Chronicles", "1")
+//   - "Harry Potter and the Chamber of Secrets, Book 2" -> ("Harry Potter", "2")
+func InferSeriesFromTitle(title string) (string, string) {
+	clean := strings.TrimSpace(unabridgedTagRe.ReplaceAllString(strings.TrimSpace(title), ""))
+	if clean == "" {
+		return "", ""
+	}
+	if m := colonSeriesBookRe.FindStringSubmatch(clean); len(m) == 4 {
+		return strings.TrimSpace(m[2]), strings.TrimSpace(m[3])
+	}
+	if m := parenSeriesBookRe.FindStringSubmatch(clean); len(m) == 4 {
+		return strings.TrimSpace(m[2]), strings.TrimSpace(m[3])
+	}
+	if m := andTheSeriesBookRe.FindStringSubmatch(clean); len(m) == 3 {
+		cand := strings.TrimSpace(m[1])
+		if len(cand) >= 3 && len(cand) <= 45 {
+			return cand, strings.TrimSpace(m[2])
+		}
+	}
+	return "", ""
+}
+
+// InferBookSequence extracts a trailing "Book N" number from a title when series
+// is already known but sequence was omitted.
+func InferBookSequence(title string) string {
+	clean := strings.TrimSpace(unabridgedTagRe.ReplaceAllString(strings.TrimSpace(title), ""))
+	if m := bookSeqSuffixRe.FindStringSubmatch(clean); len(m) == 2 {
+		return strings.TrimSpace(m[1])
+	}
+	if _, seq := InferSeriesFromTitle(clean); seq != "" {
+		return seq
+	}
+	return ""
+}
+
+func cleanBookFolderTitle(title, series, seq string) string {
+	s := strings.TrimSpace(unabridgedTagRe.ReplaceAllString(strings.TrimSpace(title), ""))
+	if s == "" {
+		return ""
+	}
+	// If the book is inside its own Series folder, strip redundant ": <Series>, Book N" or "(<Series>, Book N)"
+	if strings.TrimSpace(series) != "" {
+		if m := colonSeriesBookRe.FindStringSubmatch(s); len(m) == 4 && strings.EqualFold(strings.TrimSpace(m[2]), strings.TrimSpace(series)) {
+			s = strings.TrimSpace(m[1])
+		} else if m := parenSeriesBookRe.FindStringSubmatch(s); len(m) == 4 && strings.EqualFold(strings.TrimSpace(m[2]), strings.TrimSpace(series)) {
+			s = strings.TrimSpace(m[1])
+		}
+		if strings.TrimSpace(seq) != "" {
+			s = strings.TrimSpace(bookSeqSuffixRe.ReplaceAllString(s, ""))
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+// BuildAudiobookFolder returns the default car-friendly Tesla folder path (Series / Book):
+//   - Series book:     Audiobooks/<Series>/<01 - Book Title>
+//   - Standalone book: Audiobooks/<Book Title>
 func BuildAudiobookFolder(author, series, sequence, title, fallbackID string) string {
+	return BuildAudiobookFolderWithLayout("series", author, series, sequence, title, fallbackID)
+}
+
+// BuildAudiobookFolderWithLayout builds a Tesla-friendly audiobook folder path using either:
+//   - layout="series" (default, easiest in-car): Audiobooks/<Series>/<01 - Book> or Audiobooks/<Book>
+//   - layout="author" (nested by author):        Audiobooks/<Author>/<Series>/<01 - Book> or Audiobooks/<Author>/<Book>
+func BuildAudiobookFolderWithLayout(layout, author, series, sequence, title, fallbackID string) string {
 	cleanAuthor := sanitizeSegment(author)
 	if cleanAuthor == "" {
 		cleanAuthor = "Unknown Author"
 	}
-	cleanTitle := sanitizeSegment(title)
+	cleanSeries := sanitizeSegment(series)
+	seq := strings.TrimSpace(sequence)
+	if seq == "" && cleanSeries != "" {
+		seq = InferBookSequence(title)
+	}
+
+	displayTitle := cleanBookFolderTitle(title, series, seq)
+	cleanTitle := sanitizeSegment(displayTitle)
+	if cleanTitle == "" {
+		cleanTitle = sanitizeSegment(title)
+	}
 	if cleanTitle == "" {
 		cleanTitle = sanitizeSegment(fallbackID)
 	}
 
-	parts := []string{"Audiobooks", cleanAuthor}
-	cleanSeries := sanitizeSegment(series)
+	parts := []string{"Audiobooks"}
+	if strings.EqualFold(strings.TrimSpace(layout), "author") {
+		parts = append(parts, cleanAuthor)
+	}
+
 	if cleanSeries != "" {
 		parts = append(parts, cleanSeries)
-		seq := strings.TrimSpace(sequence)
 		if seq != "" {
 			if n, err := strconv.Atoi(seq); err == nil {
 				cleanTitle = fmt.Sprintf("%02d - %s", n, cleanTitle)
@@ -296,18 +378,39 @@ func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags Au
 		}
 	}
 
+	// Check if the file uses a Tesla-incompatible codec (e.g. Dolby Atmos E-AC-3, ALAC, or >2ch surround).
+	transcodeAAC := false
+	if stInfo, pErr := ProbeAudioStream(ctx, ffmpegBin, filePath); pErr == nil {
+		if need, _ := NeedsTeslaTranscode(stInfo, ext); need {
+			transcodeAAC = true
+			if ext != ".m4a" && ext != ".m4b" {
+				ext = ".m4a"
+				tmpFile = filepath.Join(dir, fmt.Sprintf(".retag-%d.m4a", os.Getpid()))
+			}
+		}
+	}
+
 	// Only embed attached_pic into formats Tesla supports artwork on (.mp3, .m4a, .m4b, .flac)
 	canEmbedCover := hasCover && (ext == ".mp3" || ext == ".m4a" || ext == ".m4b" || ext == ".flac")
 
+	audioCodecArgs := []string{"-c:a", "copy"}
+	if transcodeAAC {
+		audioCodecArgs = []string{"-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ac", "2"}
+	}
+
 	args := []string{"-y", "-v", "error", "-i", filePath}
 	if canEmbedCover {
-		args = append(args, "-i", tags.CoverPath, "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic")
+		args = append(args, "-i", tags.CoverPath, "-map", "0:a", "-map", "1:v")
+		args = append(args, audioCodecArgs...)
+		args = append(args, "-c:v", "mjpeg", "-disposition:v:0", "attached_pic")
 		if ext == ".mp3" {
 			args = append(args, "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)")
 		}
 	} else {
 		// Copy audio + existing artwork while skipping non-audio chapter/data tracks (e.g. bin_data)
-		args = append(args, "-map", "0:a", "-map", "0:v?", "-c", "copy")
+		args = append(args, "-map", "0:a", "-map", "0:v?")
+		args = append(args, audioCodecArgs...)
+		args = append(args, "-c:v", "copy")
 	}
 
 	if tags.Title != "" {

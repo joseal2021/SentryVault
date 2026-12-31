@@ -435,4 +435,33 @@ func TestWebServerEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected 400 on path traversal, got %d", resp.StatusCode)
 	}
+
+	// 14. Move audiobook to custom Series folder + Reorganize endpoint
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/media/abs/queue/ab-play-1", strings.NewReader(`{"series":"Dune Saga","series_seq":"1"}`))
+	patchReq.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(patchReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var patchedBook media.ABSQueuedBook
+	if err := json.NewDecoder(resp.Body).Decode(&patchedBook); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || patchedBook.FolderRel != "Audiobooks/Dune Saga/01 - Dune" {
+		t.Fatalf("unexpected PATCH audiobook series response: status=%d book=%+v", resp.StatusCode, patchedBook)
+	}
+	movedPath := filepath.Join(store.Get().Media.StagingDir, "Audiobooks", "Dune Saga", "01 - Dune", "01 - Chapter 1.m4a")
+	if _, err := os.Stat(movedPath); err != nil {
+		t.Fatalf("expected moved chapter on disk at %s: %v", movedPath, err)
+	}
+
+	resp, err = http.Post(ts.URL+"/api/media/abs/reorganize", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/media/abs/reorganize failed: status=%d", resp.StatusCode)
+	}
 }

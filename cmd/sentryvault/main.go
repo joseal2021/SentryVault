@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -45,6 +46,7 @@ func main() {
 	configPath := flag.String("config", "", "Path to config.json (default: <data>/config/config.json)")
 	listenAddr := flag.String("listen", "", "HTTP listen address override (e.g. :8080 or :80)")
 	mockMode := flag.Bool("mock", defaultMock, "Run with mock USB gadget, storage, Wi-Fi, and uploader for local testing")
+	teslaCamDir := flag.String("teslacam", "", "Optional read-only TeslaCam drive/folder (e.g. E:\\) for live Dashcam Viewer playback")
 	flag.Parse()
 
 	logger := logging.NewRingLogger(500, os.Stdout)
@@ -136,7 +138,14 @@ func main() {
 	notifier := notify.NewDispatcher(nil)
 	wifiMgr := wifi.NewManager(store, wifiMon, wifiProv, logger)
 	snapMgr := storage.NewSnapshotManager(absData, "/mnt/teslacam-snap", cfg.Storage.Filesystem)
-	if cfg.Device.MockMode {
+	if *teslaCamDir != "" {
+		cleanCam := filepath.Clean(*teslaCamDir)
+		if strings.EqualFold(filepath.Base(cleanCam), "TeslaCam") {
+			cleanCam = filepath.Dir(cleanCam)
+		}
+		snapMgr.SetMockViewerRoot(cleanCam)
+		logger.Info("main", "Read-only Dashcam Viewer pointed at %s (no writes/deletes)", cleanCam)
+	} else if cfg.Device.MockMode {
 		snapMgr.SetMockViewerRoot(cfg.Storage.MockMediaDir)
 	}
 

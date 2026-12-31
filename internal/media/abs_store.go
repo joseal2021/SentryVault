@@ -30,6 +30,7 @@ type ABSConnection struct {
 	AutoGrabInProg  bool   `json:"auto_grab_in_progress"`
 	AutoGrabCollect bool   `json:"auto_grab_collection"`
 	SplitChapters   *bool  `json:"split_chapters,omitempty"`
+	FolderLayout    string `json:"folder_layout,omitempty"` // "series" (default, car-friendly) or "author"
 }
 
 func (c ABSConnection) ShouldSplitChapters() bool {
@@ -39,6 +40,13 @@ func (c ABSConnection) ShouldSplitChapters() bool {
 	return *c.SplitChapters
 }
 
+func (c ABSConnection) EffectiveFolderLayout() string {
+	if strings.EqualFold(strings.TrimSpace(c.FolderLayout), "author") {
+		return "author"
+	}
+	return "series"
+}
+
 func (c ABSConnection) Sanitized() ABSConnection {
 	cp := c
 	if cp.APIKey != "" {
@@ -46,6 +54,7 @@ func (c ABSConnection) Sanitized() ABSConnection {
 	}
 	v := c.ShouldSplitChapters()
 	cp.SplitChapters = &v
+	cp.FolderLayout = c.EffectiveFolderLayout()
 	return cp
 }
 
@@ -65,6 +74,8 @@ type ABSBookSummary struct {
 	ItemID      string  `json:"item_id"`
 	Title       string  `json:"title"`
 	Author      string  `json:"author"`
+	Series      string  `json:"series,omitempty"`
+	SeriesSeq   string  `json:"series_seq,omitempty"`
 	DurationSec float64 `json:"duration_sec"`
 	NumFiles    int     `json:"num_files"`
 	ProgressPct float64 `json:"progress_pct"`
@@ -78,6 +89,8 @@ type ABSQueuedBook struct {
 	Title        string        `json:"title"`
 	Author       string        `json:"author"`
 	Series       string        `json:"series,omitempty"`
+	SeriesSeq    string        `json:"series_seq,omitempty"`
+	CustomSeries bool          `json:"custom_series,omitempty"`
 	DurationSec  float64       `json:"duration_sec"`
 	NumFiles     int           `json:"num_files"`
 	FilesDone    int           `json:"files_done"`
@@ -202,6 +215,8 @@ func (s *ABSStore) QueueBooks(items []ABSBookSummary) (int, error) {
 			ItemID:      id,
 			Title:       strings.TrimSpace(it.Title),
 			Author:      strings.TrimSpace(it.Author),
+			Series:      strings.TrimSpace(it.Series),
+			SeriesSeq:   strings.TrimSpace(it.SeriesSeq),
 			DurationSec: it.DurationSec,
 			NumFiles:    it.NumFiles,
 			HasCover:    it.HasCover,
@@ -277,13 +292,29 @@ func (s *ABSStore) UpdateProgress(itemID string, filesDone, numFiles int, pct fl
 	}
 }
 
-func (s *ABSStore) SetBookMeta(itemID, series string, hasCover bool) {
+func (s *ABSStore) GetBook(itemID string) (ABSQueuedBook, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, b := range s.data.Books {
+		if b.ItemID == itemID {
+			return b, true
+		}
+	}
+	return ABSQueuedBook{}, false
+}
+
+func (s *ABSStore) SetBookMeta(itemID, series, seriesSeq string, hasCover bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Books {
 		if s.data.Books[i].ItemID == itemID {
-			if series != "" {
-				s.data.Books[i].Series = series
+			if !s.data.Books[i].CustomSeries {
+				if series != "" {
+					s.data.Books[i].Series = series
+				}
+				if seriesSeq != "" {
+					s.data.Books[i].SeriesSeq = seriesSeq
+				}
 			}
 			if hasCover {
 				s.data.Books[i].HasCover = true
@@ -292,6 +323,29 @@ func (s *ABSStore) SetBookMeta(itemID, series string, hasCover bool) {
 			return
 		}
 	}
+}
+
+func (s *ABSStore) UpdateBookOrganization(itemID, series, seriesSeq, folderRel string, custom bool) (ABSQueuedBook, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			b := &s.data.Books[i]
+			b.Series = strings.TrimSpace(series)
+			b.SeriesSeq = strings.TrimSpace(seriesSeq)
+			if custom {
+				b.CustomSeries = true
+			}
+			if folderRel != "" {
+				b.FolderRel = folderRel
+			}
+			if err := s.saveLocked(); err != nil {
+				return ABSQueuedBook{}, err
+			}
+			return *b, nil
+		}
+	}
+	return ABSQueuedBook{}, errors.New("book not found in queue")
 }
 
 func (s *ABSStore) SetBookState(itemID string, status ABSBookStatus, folderRel, errMsg string, numFiles int) error {

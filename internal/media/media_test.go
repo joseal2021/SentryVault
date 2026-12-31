@@ -148,7 +148,7 @@ func TestAudiobookshelfSync(t *testing.T) {
 	if res.FilesAdded != 1 {
 		t.Fatalf("expected 1 audiobook file added, got %+v", res)
 	}
-	gotPath := filepath.Join(mediaRoot, "Audiobooks", "Andy Weir", "Project Hail Mary", "01 - Chapter 1.m4a")
+	gotPath := filepath.Join(mediaRoot, "Audiobooks", "Project Hail Mary", "01 - Chapter 1.m4a")
 	if _, err := os.Stat(gotPath); err != nil {
 		t.Fatalf("expected downloaded audiobook normalized to .m4a at %s: %v", gotPath, err)
 	}

@@ -164,7 +164,7 @@ func (s *Server) exportSegmentZIP(w http.ResponseWriter, eventDir, eventName str
 		_, _ = io.Copy(fw, f)
 	}
 
-	for _, angle := range []string{"front", "back", "left_repeater", "right_repeater"} {
+	for _, angle := range []string{"front", "back", "left_repeater", "right_repeater", "left_pillar", "right_pillar"} {
 		if fname := seg.Angles[angle]; fname != "" {
 			addStoredFile(filepath.Join(eventDir, fname), fname)
 		}
@@ -214,7 +214,23 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 	defer os.RemoveAll(tmpDir)
 	outPath := filepath.Join(tmpDir, "grid.mp4")
 
-	angles := []string{"front", "back", "left_repeater", "right_repeater"}
+	layout := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("layout")))
+	hasPillars := seg.Angles["left_pillar"] != "" || seg.Angles["right_pillar"] != ""
+	useSixCam := layout == "6" || layout == "3x2" || (layout == "" && hasPillars)
+
+	var angles []string
+	var tileW, tileH int
+	if useSixCam {
+		// HW4 6-camera spatial layout:
+		// Top row (forward):  Left Pillar | Front | Right Pillar
+		// Bottom row (rear):  Left Repeater | Rear | Right Repeater
+		angles = []string{"left_pillar", "front", "right_pillar", "left_repeater", "back", "right_repeater"}
+		tileW, tileH = 480, 360
+	} else {
+		angles = []string{"front", "back", "left_repeater", "right_repeater"}
+		tileW, tileH = 640, 480
+	}
+
 	args := []string{"-y", "-hide_banner", "-loglevel", "error"}
 	var filterParts []string
 	var inputCount int
@@ -223,14 +239,14 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 		if fname := seg.Angles[a]; fname != "" {
 			args = append(args, "-i", filepath.Join(eventDir, fname))
 			inputCount++
-			if a == "front" {
-				filterParts = append(filterParts, fmt.Sprintf("[%d:v]scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, i))
+			mirror := a == "back" || a == "left_repeater" || a == "right_repeater"
+			if mirror {
+				filterParts = append(filterParts, fmt.Sprintf("[%d:v]hflip,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, tileW, tileH, tileW, tileH, i))
 			} else {
-				// Mirror rear/repeater cameras just like Tesla's in-car viewer
-				filterParts = append(filterParts, fmt.Sprintf("[%d:v]hflip,scale=640:480:force_original_aspect_ratio=decrease,pad=640:480:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, i))
+				filterParts = append(filterParts, fmt.Sprintf("[%d:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1[v%d]", i, tileW, tileH, tileW, tileH, i))
 			}
 		} else {
-			args = append(args, "-f", "lavfi", "-i", "color=c=black:s=640x480:r=24")
+			args = append(args, "-f", "lavfi", "-i", fmt.Sprintf("color=c=black:s=%dx%d:r=24", tileW, tileH))
 			filterParts = append(filterParts, fmt.Sprintf("[%d:v]setsar=1[v%d]", i, i))
 		}
 	}
@@ -239,7 +255,11 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 		return
 	}
 
-	filterParts = append(filterParts, "[v0][v1]hstack=inputs=2[top];[v2][v3]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]")
+	if useSixCam {
+		filterParts = append(filterParts, "[v0][v1][v2]hstack=inputs=3[top];[v3][v4][v5]hstack=inputs=3[bot];[top][bot]vstack=inputs=2[out]")
+	} else {
+		filterParts = append(filterParts, "[v0][v1]hstack=inputs=2[top];[v2][v3]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]")
+	}
 	args = append(args,
 		"-filter_complex", strings.Join(filterParts, ";"),
 		"-map", "[out]",
@@ -276,7 +296,11 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 		return
 	}
 
-	dlName := fmt.Sprintf("sentryvault-2x2-%s.mp4", sanitizeExportToken(seg.Timestamp))
+	gridLabel := "2x2"
+	if useSixCam {
+		gridLabel = "6cam"
+	}
+	dlName := fmt.Sprintf("sentryvault-%s-%s.mp4", gridLabel, sanitizeExportToken(seg.Timestamp))
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dlName))
 	http.ServeContent(w, r, dlName, info.ModTime(), f)

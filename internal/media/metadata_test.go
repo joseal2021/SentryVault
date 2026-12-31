@@ -63,13 +63,50 @@ func TestCleanTrackMetadata(t *testing.T) {
 }
 
 func TestBuildAudiobookFolder(t *testing.T) {
+	// Default car-friendly layout ("series"): Audiobooks/<Series>/<01 - Book> or Audiobooks/<Book>
 	standalone := BuildAudiobookFolder("Andy Weir", "", "", "Project Hail Mary", "id1")
-	if standalone != "Audiobooks/Andy Weir/Project Hail Mary" {
+	if standalone != "Audiobooks/Project Hail Mary" {
 		t.Fatalf("unexpected standalone path: %q", standalone)
 	}
 
 	series := BuildAudiobookFolder("Frank Herbert", "Dune Chronicles", "2", "Dune Messiah", "id2")
-	if series != "Audiobooks/Frank Herbert/Dune Chronicles/02 - Dune Messiah" {
+	if series != "Audiobooks/Dune Chronicles/02 - Dune Messiah" {
 		t.Fatalf("unexpected series path: %q", series)
+	}
+
+	hp := BuildAudiobookFolder("J.K. Rowling", "Harry Potter", "4", "Harry Potter and the Goblet of Fire, Book 4 (Unabridged)", "id3")
+	if hp != "Audiobooks/Harry Potter/04 - Harry Potter and the Goblet of Fire" {
+		t.Fatalf("unexpected Harry Potter folder path: %q", hp)
+	}
+
+	pj := BuildAudiobookFolder("Rick Riordan", "Percy Jackson", "1", "The Lightning Thief: Percy Jackson, Book 1", "id4")
+	if pj != "Audiobooks/Percy Jackson/01 - The Lightning Thief" {
+		t.Fatalf("unexpected Percy Jackson folder path: %q", pj)
+	}
+
+	// Optional nested author layout ("author"): Audiobooks/<Author>/<Series>/<01 - Book>
+	authorSeries := BuildAudiobookFolderWithLayout("author", "Frank Herbert", "Dune Chronicles", "2", "Dune Messiah", "id2")
+	if authorSeries != "Audiobooks/Frank Herbert/Dune Chronicles/02 - Dune Messiah" {
+		t.Fatalf("unexpected author-layout path: %q", authorSeries)
+	}
+}
+
+func TestInferSeriesFromTitle(t *testing.T) {
+	cases := []struct {
+		title  string
+		series string
+		seq    string
+	}{
+		{"The Lightning Thief: Percy Jackson, Book 1", "Percy Jackson", "1"},
+		{"The Titan's Curse: Percy Jackson, Book 3", "Percy Jackson", "3"},
+		{"Harry Potter and the Chamber of Secrets, Book 2", "Harry Potter", "2"},
+		{"Dune (Dune Chronicles, Book 1)", "Dune Chronicles", "1"},
+		{"Blood Meridian", "", ""},
+	}
+	for _, tc := range cases {
+		s, q := InferSeriesFromTitle(tc.title)
+		if s != tc.series || q != tc.seq {
+			t.Fatalf("InferSeriesFromTitle(%q) = (%q, %q), want (%q, %q)", tc.title, s, q, tc.series, tc.seq)
+		}
 	}
 }

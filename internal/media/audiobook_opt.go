@@ -20,6 +20,108 @@ type AudioChapter struct {
 	Title string  `json:"title"`
 }
 
+// AudioStreamInfo summarizes the primary audio stream detected via ffprobe.
+type AudioStreamInfo struct {
+	CodecName  string
+	Profile    string
+	Channels   int
+	SampleRate int
+}
+
+// ProbeAudioStream inspects the first audio stream of a local audio file via ffprobe.
+func ProbeAudioStream(ctx context.Context, ffmpegBin, filePath string) (AudioStreamInfo, error) {
+	ffprobeBin := resolveFFprobeBinary(ffmpegBin)
+	if _, err := exec.LookPath(ffprobeBin); err != nil {
+		return AudioStreamInfo{}, err
+	}
+	out, err := exec.CommandContext(ctx, ffprobeBin,
+		"-v", "quiet",
+		"-print_format", "json",
+		"-select_streams", "a:0",
+		"-show_entries", "stream=codec_name,profile,channels,sample_rate",
+		filePath,
+	).Output()
+	if err != nil {
+		return AudioStreamInfo{}, err
+	}
+	var parsed struct {
+		Streams []struct {
+			CodecName  string `json:"codec_name"`
+			Profile    string `json:"profile"`
+			Channels   int    `json:"channels"`
+			SampleRate string `json:"sample_rate"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil || len(parsed.Streams) == 0 {
+		return AudioStreamInfo{}, errors.New("no audio stream found")
+	}
+	st := parsed.Streams[0]
+	sr, _ := strconv.Atoi(strings.TrimSpace(st.SampleRate))
+	return AudioStreamInfo{
+		CodecName:  strings.ToLower(strings.TrimSpace(st.CodecName)),
+		Profile:    strings.TrimSpace(st.Profile),
+		Channels:   st.Channels,
+		SampleRate: sr,
+	}, nil
+}
+
+// NeedsTeslaTranscode returns true (and a human-readable reason) when an audio file uses a
+// codec or channel layout that causes Tesla's USB Media Player to fail with "Loading Error"
+// (notably Dolby Atmos / E-AC-3, AC-3, AC-4, ALAC, DTS, xHE-AAC/USAC, or >2 surround channels).
+func NeedsTeslaTranscode(info AudioStreamInfo, ext string) (bool, string) {
+	codec := strings.ToLower(strings.TrimSpace(info.CodecName))
+	if codec == "" {
+		return false, ""
+	}
+	prof := strings.ToLower(info.Profile)
+	extLower := NormalizeTeslaAudiobookExt(ext)
+
+	switch codec {
+	case "eac3", "ac3", "ac4", "alac", "dts", "truehd", "mlp", "wmav1", "wmav2", "wmapro", "amr_nb", "amr_wb":
+		return true, fmt.Sprintf("incompatible codec %s", codec)
+	case "aac":
+		if strings.Contains(prof, "usac") || strings.Contains(prof, "xhe") {
+			return true, fmt.Sprintf("incompatible AAC profile %s", info.Profile)
+		}
+	case "mp3", "flac", "vorbis", "opus":
+		// Supported natively by Tesla when mono/stereo
+	default:
+		if strings.HasPrefix(codec, "pcm_") {
+			// Standard WAV PCM supported when mono/stereo
+		} else if extLower == ".m4a" || extLower == ".mp4" {
+			return true, fmt.Sprintf("unsupported M4A codec %s", codec)
+		}
+	}
+
+	if info.Channels > 2 {
+		return true, fmt.Sprintf("%d-channel surround audio", info.Channels)
+	}
+	return false, ""
+}
+
+// CleanChapterTitle turns empty or bare numeric chapter labels (e.g. "001", "002") into
+// readable Tesla-friendly titles ("Chapter 1", "Chapter 2") while keeping real titles intact.
+func CleanChapterTitle(raw string, fallbackIndex int) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return fmt.Sprintf("Chapter %d", fallbackIndex)
+	}
+	allDigits := true
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			allDigits = false
+			break
+		}
+	}
+	if allDigits {
+		if n, err := strconv.Atoi(s); err == nil && n > 0 {
+			return fmt.Sprintf("Chapter %d", n)
+		}
+		return fmt.Sprintf("Chapter %d", fallbackIndex)
+	}
+	return s
+}
+
 // NormalizeTeslaAudiobookExt maps extensions that Tesla's USB media scanner ignores
 // (notably .m4b) onto the identical Tesla-supported container extension (.m4a).
 func NormalizeTeslaAudiobookExt(ext string) string {
@@ -73,10 +175,7 @@ func NormalizeChapters(raw []AudioChapter, totalDurSec float64) []AudioChapter {
 		if end <= start+0.5 {
 			continue
 		}
-		title := strings.TrimSpace(ch.Title)
-		if title == "" {
-			title = fmt.Sprintf("Chapter %d", len(out)+1)
-		}
+		title := CleanChapterTitle(ch.Title, len(out)+1)
 		out = append(out, AudioChapter{
 			Start: start,
 			End:   end,
@@ -214,6 +313,16 @@ func SplitAudiobookByChapters(
 		outExt = ".m4a"
 	}
 
+	// Probe primary audio stream to decide between fast lossless stream-copy vs.
+	// Tesla-native stereo AAC-LC transcode (fixes Dolby Atmos / E-AC-3 "Loading Error").
+	transcodeAAC := false
+	if stInfo, pErr := ProbeAudioStream(ctx, ffmpegBin, srcPath); pErr == nil {
+		if need, _ := NeedsTeslaTranscode(stInfo, outExt); need {
+			transcodeAAC = true
+			outExt = ".m4a"
+		}
+	}
+
 	hasCover := false
 	if baseTags.CoverPath != "" {
 		if info, err := os.Stat(baseTags.CoverPath); err == nil && info.Size() > 0 {
@@ -264,13 +373,21 @@ func SplitAudiobookByChapters(
 			}
 		}
 
+		audioCodecArgs := []string{"-c:a", "copy"}
+		if transcodeAAC {
+			audioCodecArgs = []string{"-c:a", "aac", "-profile:a", "aac_low", "-b:a", "128k", "-ac", "2"}
+		}
+
 		if canEmbedCover {
-			args = append(args, "-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "mjpeg", "-disposition:v:0", "attached_pic")
+			args = append(args, "-map", "0:a", "-map", "1:v")
+			args = append(args, audioCodecArgs...)
+			args = append(args, "-c:v", "mjpeg", "-disposition:v:0", "attached_pic")
 			if outExt == ".mp3" {
 				args = append(args, "-metadata:s:v", "title=Album cover", "-metadata:s:v", "comment=Cover (front)")
 			}
 		} else {
-			args = append(args, "-map", "0:a", "-c:a", "copy")
+			args = append(args, "-map", "0:a")
+			args = append(args, audioCodecArgs...)
 		}
 
 		args = append(args, "-map_chapters", "-1", "-avoid_negative_ts", "make_zero")

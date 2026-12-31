@@ -284,3 +284,118 @@ title=Finale
 		}
 	}
 }
+
+func TestNeedsTeslaTranscodeAndCleanChapterTitle(t *testing.T) {
+	if need, _ := NeedsTeslaTranscode(AudioStreamInfo{CodecName: "eac3", Profile: "Dolby Digital Plus + Dolby Atmos", Channels: 6}, ".m4a"); !need {
+		t.Fatalf("expected eac3 Dolby Atmos to require Tesla transcode")
+	}
+	if need, _ := NeedsTeslaTranscode(AudioStreamInfo{CodecName: "alac", Channels: 2}, ".m4a"); !need {
+		t.Fatalf("expected alac to require Tesla transcode")
+	}
+	if need, _ := NeedsTeslaTranscode(AudioStreamInfo{CodecName: "aac", Profile: "LC", Channels: 6}, ".m4a"); !need {
+		t.Fatalf("expected 6-channel surround AAC to require stereo downmix")
+	}
+	if need, reason := NeedsTeslaTranscode(AudioStreamInfo{CodecName: "aac", Profile: "LC", Channels: 2}, ".m4a"); need {
+		t.Fatalf("expected stereo AAC-LC to stay lossless, got reason=%q", reason)
+	}
+	if need, reason := NeedsTeslaTranscode(AudioStreamInfo{CodecName: "mp3", Channels: 2}, ".mp3"); need {
+		t.Fatalf("expected stereo MP3 to stay lossless, got reason=%q", reason)
+	}
+
+	if got := CleanChapterTitle("001", 1); got != "Chapter 1" {
+		t.Fatalf("CleanChapterTitle(001) = %q, want Chapter 1", got)
+	}
+	if got := CleanChapterTitle("002", 2); got != "Chapter 2" {
+		t.Fatalf("CleanChapterTitle(002) = %q, want Chapter 2", got)
+	}
+	if got := CleanChapterTitle("The Boy Who Lived", 1); got != "The Boy Who Lived" {
+		t.Fatalf("CleanChapterTitle real title modified: %q", got)
+	}
+}
+
+func TestDolbyAtmosEAC3AutoTranscodeRealFFmpeg(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not on PATH")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe not on PATH")
+	}
+
+	tmp := t.TempDir()
+	srcEAC3 := filepath.Join(tmp, "atmos-book.m4a")
+	if out, err := exec.Command("ffmpeg",
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "anullsrc=channel_layout=5.1:sample_rate=48000",
+		"-t", "6",
+		"-c:a", "eac3", "-b:a", "384k",
+		"-f", "mp4", srcEAC3,
+	).CombinedOutput(); err != nil {
+		t.Fatalf("generate synthetic eac3 m4a failed: %v (%s)", err, string(out))
+	}
+
+	coverPath := filepath.Join(tmp, "cover.jpg")
+	if out, err := exec.Command("ffmpeg",
+		"-y", "-v", "error",
+		"-f", "lavfi", "-i", "color=c=crimson:s=200x200:d=1",
+		"-frames:v", "1", coverPath,
+	).CombinedOutput(); err != nil {
+		t.Fatalf("generate cover failed: %v (%s)", err, string(out))
+	}
+
+	info, err := ProbeAudioStream(context.Background(), "ffmpeg", srcEAC3)
+	if err != nil {
+		t.Fatalf("ProbeAudioStream failed: %v", err)
+	}
+	if info.CodecName != "eac3" || info.Channels != 6 {
+		t.Fatalf("expected 6ch eac3 source, got %+v", info)
+	}
+
+	// 1. Split + auto-transcode 6ch E-AC-3 into Stereo AAC-LC chapters with cleaned numeric titles
+	outDir := filepath.Join(tmp, "split")
+	_ = os.MkdirAll(outDir, 0o755)
+	chapters := []AudioChapter{
+		{Start: 0, End: 2, Title: "001"},
+		{Start: 2, End: 4, Title: "002"},
+		{Start: 4, End: 6, Title: "003"},
+	}
+	created, err := SplitAudiobookByChapters(context.Background(), "ffmpeg", srcEAC3, outDir, chapters, 6.0, AudioTags{
+		Artist:      "J.K. Rowling",
+		Album:       "Chamber of Secrets (Full-Cast Edition)",
+		AlbumArtist: "J.K. Rowling",
+		CoverPath:   coverPath,
+	}, nil)
+	if err != nil || len(created) != 3 {
+		t.Fatalf("SplitAudiobookByChapters on eac3 failed: created=%v err=%v", created, err)
+	}
+	if filepath.Base(created[0]) != "01 - Chapter 1.m4a" {
+		t.Fatalf("expected cleaned numeric chapter filename, got %q", filepath.Base(created[0]))
+	}
+
+	chInfo, err := ProbeAudioStream(context.Background(), "ffmpeg", created[0])
+	if err != nil {
+		t.Fatalf("ProbeAudioStream on split chapter failed: %v", err)
+	}
+	if chInfo.CodecName != "aac" || chInfo.Channels != 2 {
+		t.Fatalf("expected Stereo AAC output from eac3 split, got %+v", chInfo)
+	}
+
+	// 2. Single-file RetagAudioWithTags auto-transcode on 6ch E-AC-3
+	singleCopy := filepath.Join(tmp, "single.m4a")
+	rawBytes, _ := os.ReadFile(srcEAC3)
+	_ = os.WriteFile(singleCopy, rawBytes, 0o644)
+	if err := RetagAudioWithTags(context.Background(), "ffmpeg", singleCopy, AudioTags{
+		Title:     "Single Atmos Book",
+		Artist:    "J.K. Rowling",
+		Album:     "Single Atmos Book",
+		CoverPath: coverPath,
+	}); err != nil {
+		t.Fatalf("RetagAudioWithTags on eac3 failed: %v", err)
+	}
+	reInfo, err := ProbeAudioStream(context.Background(), "ffmpeg", singleCopy)
+	if err != nil {
+		t.Fatalf("ProbeAudioStream on retagged eac3 failed: %v", err)
+	}
+	if reInfo.CodecName != "aac" || reInfo.Channels != 2 {
+		t.Fatalf("expected Stereo AAC output from single-file retag, got %+v", reInfo)
+	}
+}

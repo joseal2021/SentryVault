@@ -145,9 +145,9 @@ func TestABSAutoGrabberBrowseLoginAndDownload(t *testing.T) {
 		t.Fatalf("expected audiobook downloaded to ABSReady, got %+v", absStore.ListBooks())
 	}
 
-	ch1 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "01 - Chapter1.m4a")
-	ch2 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "02 - Chapter2.m4a")
-	cov := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Frank Herbert", "Dune Chronicles", "01 - Dune", "cover.jpg")
+	ch1 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Dune Chronicles", "01 - Dune", "01 - Chapter1.m4a")
+	ch2 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Dune Chronicles", "01 - Dune", "02 - Chapter2.m4a")
+	cov := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Dune Chronicles", "01 - Dune", "cover.jpg")
 	if _, err := os.Stat(ch1); err != nil {
 		t.Fatalf("missing zero-padded chapter 1 at %s: %v", ch1, err)
 	}
@@ -156,6 +156,22 @@ func TestABSAutoGrabberBrowseLoginAndDownload(t *testing.T) {
 	}
 	if _, err := os.Stat(cov); err != nil {
 		t.Fatalf("missing audiobook cover.jpg at %s: %v", cov, err)
+	}
+
+	// Verify live folder move via UpdateBookFolder
+	movedBook, err := grabber.UpdateBookFolder("book-1", "Sci-Fi Classics", "3")
+	if err != nil {
+		t.Fatalf("UpdateBookFolder failed: %v", err)
+	}
+	if movedBook.FolderRel != "Audiobooks/Sci-Fi Classics/03 - Dune" {
+		t.Fatalf("unexpected moved FolderRel: %q", movedBook.FolderRel)
+	}
+	movedCh1 := filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Sci-Fi Classics", "03 - Dune", "01 - Chapter1.m4a")
+	if _, err := os.Stat(movedCh1); err != nil {
+		t.Fatalf("expected moved chapter at %s: %v", movedCh1, err)
+	}
+	if _, err := os.Stat(filepath.Join(cfgStore.Get().Media.StagingDir, "Audiobooks", "Dune Chronicles")); !os.IsNotExist(err) {
+		t.Fatalf("expected empty old series dir pruned")
 	}
 
 	absStore.MarkAllReadyAsSynced()
