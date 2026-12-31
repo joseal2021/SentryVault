@@ -384,4 +384,55 @@ func TestWebServerEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || string(audioBytes) != "ID3mockmp3bytes" {
 		t.Fatalf("unexpected track audio preview: status=%d ct=%q body=%q", resp.StatusCode, resp.Header.Get("Content-Type"), string(audioBytes))
 	}
+
+	// 13. Downloaded Audiobook Chapter List & Range Audio Streaming
+	_, _ = absStore.QueueBooks([]media.ABSBookSummary{{ItemID: "ab-play-1", Title: "Dune", Author: "Frank Herbert", NumFiles: 2}})
+	abFolderRel := "Audiobooks/Frank Herbert/Dune"
+	abDir := filepath.Join(store.Get().Media.StagingDir, filepath.FromSlash(abFolderRel))
+	if err := os.MkdirAll(abDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(abDir, "cover.jpg"), []byte("jpeg"), 0o644)
+	_ = os.WriteFile(filepath.Join(abDir, ".hidden.m4a"), []byte("temp"), 0o644)
+	_ = os.WriteFile(filepath.Join(abDir, "01 - Chapter 1.m4a"), []byte("0123456789chapter1"), 0o644)
+	_ = os.WriteFile(filepath.Join(abDir, "02 - Chapter 2.m4a"), []byte("chapter2audio"), 0o644)
+	_ = absStore.SetBookState("ab-play-1", media.ABSReady, abFolderRel, "", 2)
+
+	resp, err = http.Get(ts.URL + "/api/media/abs/queue/ab-play-1/files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var abFilesResp struct {
+		Files []absPlayableFile `json:"files"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&abFilesResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(abFilesResp.Files) != 2 || abFilesResp.Files[0].Name != "01 - Chapter 1.m4a" {
+		t.Fatalf("unexpected audiobook files list: status=%d files=%+v", resp.StatusCode, abFilesResp.Files)
+	}
+
+	// Range request on chapter 1
+	rangeReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/media/abs/queue/ab-play-1/audio?file=01%20-%20Chapter%201.m4a", nil)
+	rangeReq.Header.Set("Range", "bytes=0-3")
+	resp, err = http.DefaultClient.Do(rangeReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || string(partBytes) != "0123" || resp.Header.Get("Content-Type") != "audio/mp4" {
+		t.Fatalf("unexpected audiobook range audio: status=%d ct=%q body=%q", resp.StatusCode, resp.Header.Get("Content-Type"), string(partBytes))
+	}
+
+	// Reject path traversal
+	resp, err = http.Get(ts.URL + "/api/media/abs/queue/ab-play-1/audio?file=../evil.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on path traversal, got %d", resp.StatusCode)
+	}
 }

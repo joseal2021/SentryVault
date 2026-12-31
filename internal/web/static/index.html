@@ -679,6 +679,12 @@
     .ms-mp-scrub { display: flex; align-items: center; gap: 10px; }
     .ms-mp-scrub input[type="range"] { flex: 1; accent-color: #1ed760; min-height: 24px; }
     .ms-mp-time { font-size: 0.75rem; color: #a1a1aa; font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
+    .ms-mp-ab-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ms-mp-ch-sel {
+      flex: 1; min-width: 140px; height: 32px; border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.1); background: #242427; color: #ffffff;
+      font-size: 0.8rem; padding: 0 12px;
+    }
 
     /* Dark Studio Inputs for Lock Chime & LightShow */
     .studio-picker {
@@ -1573,6 +1579,31 @@
                 <h2 style="margin:0;color:#ffffff">Car Audiobook Queue</h2>
                 <span class="sub" style="margin:0"><code>/Audiobooks/Author/Book/</code></span>
               </div>
+
+              <!-- In-Browser Audiobook Preview Player -->
+              <div id="absMiniPlayer" class="ms-mini-player">
+                <audio id="absAudioEl" preload="metadata"></audio>
+                <div class="ms-mp-top">
+                  <img id="absMpArt" class="ms-mp-art" alt="" onerror="this.style.display='none'" />
+                  <div class="ms-tmeta">
+                    <div id="absMpTitle" class="ms-ttitle" style="color:#1ed760">—</div>
+                    <div id="absMpSub" class="ms-tsub">—</div>
+                  </div>
+                  <button id="absMpPlayBtn" type="button" class="ms-play-btn playing" onclick="toggleABSMiniPlayerPlay()"></button>
+                  <button type="button" class="icon-btn" title="Close Player" onclick="closeABSMiniPlayer()">✕</button>
+                </div>
+                <div class="ms-mp-ab-bar">
+                  <select id="absChSelect" class="ms-mp-ch-sel" style="display:none" onchange="selectABSChapter(parseInt(this.value,10))"></select>
+                  <button type="button" class="ms-chip" style="height:30px;padding:0 10px;font-size:0.78rem" onclick="skipABSAudio(-15)">-15s</button>
+                  <button type="button" class="ms-chip" style="height:30px;padding:0 10px;font-size:0.78rem" onclick="skipABSAudio(30)">+30s</button>
+                  <button id="absSpeedBtn" type="button" class="ms-chip" style="height:30px;padding:0 10px;font-size:0.78rem" onclick="cycleABSSpeed()">1x</button>
+                </div>
+                <div class="ms-mp-scrub">
+                  <input id="absScrub" type="range" min="0" max="100" value="0" step="1" oninput="seekABSMiniPlayer(this.value)" />
+                  <span id="absMpTime" class="ms-mp-time">0:00 / 0:00</span>
+                </div>
+              </div>
+
               <div id="absQueueList"></div>
             </div>
           </div>
@@ -2189,6 +2220,11 @@
     }
     function fmtTime(iso) { if (!iso) return "—"; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(); }
     function fmtSec(s) { if (!s || isNaN(s)) return "0:00"; const m = Math.floor(s/60), sc = Math.floor(s%60); return `${m}:${sc<10?"0":""}${sc}`; }
+    function fmtTimeLong(s) {
+      if (!s || isNaN(s) || s < 0) return "0:00";
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sc = Math.floor(s % 60);
+      return h > 0 ? `${h}:${m < 10 ? "0" : ""}${m}:${sc < 10 ? "0" : ""}${sc}` : `${m}:${sc < 10 ? "0" : ""}${sc}`;
+    }
     function fmtHours(s) { if (!s || s <= 0) return ""; const h = Math.floor(s/3600), m = Math.floor((s%3600)/60); return h > 0 ? `${h}h ${m}m` : `${m}m`; }
     let dashboardLocked = false;
     async function api(path, opts) {
@@ -2504,6 +2540,8 @@
       });
     }
     function playDownloadedTrack(plId, vid, title, artist, thumb) {
+      const absEl = document.getElementById("absAudioEl");
+      if (absEl && !absEl.paused) absEl.pause();
       initMiniPlayerAudio();
       const el = document.getElementById("ytAudioEl");
       const key = `${plId}:${vid}`;
@@ -2903,8 +2941,143 @@
       catch (e) { showToast(e.message, true); }
     }
 
-    // ─── Audiobookshelf Studio ───
+    // ─── Audiobookshelf Studio & In-Browser Audiobook Player ───
     let absConn = null, absBrowseMode = "in_progress", absBrowsedBooks = [], absQueueBooks = [], absInitDone = false;
+    let absPlayingBookId = null, absPlayingFiles = [], absPlayingIdx = 0, absSpeedIdx = 0;
+    const absSpeeds = [1, 1.25, 1.5, 1.75, 2];
+
+    function initABSMiniPlayerAudio() {
+      const el = document.getElementById("absAudioEl");
+      if (!el || el.dataset.bound) return;
+      el.dataset.bound = "1";
+      el.addEventListener("loadedmetadata", () => {
+        document.getElementById("absScrub").max = el.duration || 100;
+        document.getElementById("absMpTime").textContent = `${fmtTimeLong(el.currentTime)} / ${fmtTimeLong(el.duration)}`;
+        el.playbackRate = absSpeeds[absSpeedIdx] || 1;
+      });
+      el.addEventListener("timeupdate", () => {
+        document.getElementById("absScrub").value = el.currentTime || 0;
+        document.getElementById("absMpTime").textContent = `${fmtTimeLong(el.currentTime)} / ${fmtTimeLong(el.duration)}`;
+      });
+      el.addEventListener("play", () => {
+        const b = document.getElementById("absMpPlayBtn");
+        b.innerHTML = ICON_PAUSE; b.classList.add("playing");
+        renderABSQueue(absQueueBooks);
+      });
+      el.addEventListener("pause", () => {
+        const b = document.getElementById("absMpPlayBtn");
+        b.innerHTML = ICON_PLAY; b.classList.remove("playing");
+        renderABSQueue(absQueueBooks);
+      });
+      el.addEventListener("ended", () => {
+        // Automatically advance to the next chapter when finished
+        if (absPlayingIdx + 1 < absPlayingFiles.length) {
+          selectABSChapter(absPlayingIdx + 1);
+          return;
+        }
+        const b = document.getElementById("absMpPlayBtn");
+        b.innerHTML = ICON_PLAY; b.classList.remove("playing");
+        renderABSQueue(absQueueBooks);
+      });
+      el.addEventListener("error", () => {
+        showToast("Audiobook audio file not accessible (still downloading or flushed to Tesla USB)", true);
+        closeABSMiniPlayer();
+      });
+    }
+
+    async function playDownloadedBook(itemId, title, author) {
+      const ytEl = document.getElementById("ytAudioEl");
+      if (ytEl && !ytEl.paused) ytEl.pause();
+      initABSMiniPlayerAudio();
+      const el = document.getElementById("absAudioEl");
+      if (absPlayingBookId === itemId && el.src) {
+        if (el.paused) el.play().catch(e => showToast("Playback blocked: " + e.message, true));
+        else el.pause();
+        return;
+      }
+      try {
+        const data = await api(`/api/media/abs/queue/${encodeURIComponent(itemId)}/files`);
+        const files = data.files || [];
+        if (!files.length) { showToast("No playable chapter files found for this audiobook", true); return; }
+        absPlayingBookId = itemId;
+        absPlayingFiles = files;
+        absPlayingIdx = 0;
+
+        document.getElementById("absMpTitle").textContent = title || data.title || "Audiobook";
+        const art = document.getElementById("absMpArt");
+        art.style.display = "block";
+        art.src = `/api/media/abs/cover?id=${encodeURIComponent(itemId)}`;
+
+        const sel = document.getElementById("absChSelect");
+        if (files.length > 1) {
+          sel.style.display = "block";
+          sel.innerHTML = files.map((f, idx) => `<option value="${idx}">${escapeHtml(f.label)}</option>`).join("");
+        } else {
+          sel.style.display = "none";
+          sel.innerHTML = "";
+        }
+        document.getElementById("absSpeedBtn").textContent = (absSpeeds[absSpeedIdx] || 1) + "x";
+        document.getElementById("absMiniPlayer").classList.add("open");
+        loadABSChapterTrack(0, author || data.author || "Audiobook");
+      } catch (e) {
+        showToast(e.message, true);
+      }
+    }
+
+    function loadABSChapterTrack(idx, authorFallback) {
+      const file = absPlayingFiles[idx];
+      if (!file || !absPlayingBookId) return;
+      absPlayingIdx = idx;
+      const sel = document.getElementById("absChSelect");
+      if (sel && sel.style.display !== "none") sel.value = String(idx);
+      const book = absQueueBooks.find(b => b.item_id === absPlayingBookId);
+      const author = authorFallback || book?.author || "Audiobook";
+      document.getElementById("absMpSub").textContent = absPlayingFiles.length > 1
+        ? `${file.label} · ${idx + 1}/${absPlayingFiles.length}`
+        : author;
+
+      const el = document.getElementById("absAudioEl");
+      document.getElementById("absMpPlayBtn").innerHTML = ICON_PAUSE;
+      el.src = `/api/media/abs/queue/${encodeURIComponent(absPlayingBookId)}/audio?file=${encodeURIComponent(file.name)}&t=${Date.now()}`;
+      el.playbackRate = absSpeeds[absSpeedIdx] || 1;
+      el.play().catch(e => showToast("Could not play audiobook: " + e.message, true));
+      renderABSQueue(absQueueBooks);
+    }
+
+    function selectABSChapter(idx) {
+      if (idx < 0 || idx >= absPlayingFiles.length) return;
+      loadABSChapterTrack(idx);
+    }
+    function toggleABSMiniPlayerPlay() {
+      const el = document.getElementById("absAudioEl");
+      if (!el || !el.src) return;
+      if (el.paused) el.play().catch(() => {}); else el.pause();
+    }
+    function skipABSAudio(delta) {
+      const el = document.getElementById("absAudioEl");
+      if (!el || !el.duration) return;
+      el.currentTime = Math.min(el.duration, Math.max(0, (el.currentTime || 0) + delta));
+    }
+    function cycleABSSpeed() {
+      absSpeedIdx = (absSpeedIdx + 1) % absSpeeds.length;
+      const spd = absSpeeds[absSpeedIdx];
+      document.getElementById("absSpeedBtn").textContent = spd + "x";
+      const el = document.getElementById("absAudioEl");
+      if (el) el.playbackRate = spd;
+    }
+    function seekABSMiniPlayer(val) {
+      const el = document.getElementById("absAudioEl");
+      if (el && el.duration) el.currentTime = parseFloat(val) || 0;
+    }
+    function closeABSMiniPlayer() {
+      const el = document.getElementById("absAudioEl");
+      if (el) { el.pause(); el.removeAttribute("src"); el.load(); }
+      absPlayingBookId = null;
+      absPlayingFiles = [];
+      absPlayingIdx = 0;
+      document.getElementById("absMiniPlayer").classList.remove("open");
+      renderABSQueue(absQueueBooks);
+    }
 
     function openABSModal() { openModal("modal-abs"); setTimeout(() => document.getElementById("abs_url").focus(), 50); }
     function toggleABSRules() {
@@ -2942,7 +3115,11 @@
     function renderABSQueue(books) {
       const box = document.getElementById("absQueueList");
       if (!books.length) { box.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No audiobooks queued yet.</div>'; return; }
+      const audioEl = document.getElementById("absAudioEl");
       box.innerHTML = books.map(b => {
+        const canPlay = (b.status === "ready" || b.status === "synced") && !!b.folder_rel;
+        const isPlaying = absPlayingBookId === b.item_id && audioEl && !audioEl.paused;
+
         let badge = '<span class="pill warn">Queued</span>';
         if (b.status === "downloading") {
           const pct = Math.round(b.progress_pct || 0);
@@ -2951,15 +3128,17 @@
         else if (b.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (b.status === "error") badge = `<span class="pill danger" title="${escapeHtml(b.error||"")}">Failed</span>`;
 
+        const playArgs = `${JSON.stringify(b.item_id)},${JSON.stringify(b.title)},${JSON.stringify(b.author||"Audiobook")}`;
         return `<div class="ms-track">
-          <div class="ms-art-wrap">
+          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" onclick='playDownloadedBook(${playArgs})'` : ""}>
             <img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" loading="lazy" onerror="this.style.display='none'" />
+            ${canPlay ? `<div class="ms-art-scrim" style="${isPlaying ? 'opacity:1' : ''}">${isPlaying ? ICON_PAUSE : ICON_PLAY}</div>` : ''}
           </div>
           <div class="ms-tmeta">
-            <div class="ms-ttitle" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
+            <div class="ms-ttitle ${isPlaying ? 'added' : ''}" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
             <div class="ms-tsub"><span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${b.num_files} ch</span>` : ""}</div>
           </div>
-          ${badge}
+          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Listen'}" onclick='playDownloadedBook(${playArgs})'>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
           ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
           <button class="icon-btn danger" title="Remove" onclick="removeABSBook('${b.item_id}')">${ICON_TRASH}</button>
         </div>`;
@@ -3064,7 +3243,7 @@
       try { const res = await api("/api/media/abs/queue", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ books: absBrowsedBooks }) }); showToast(`Queued ${res.added} audiobook(s)`); await loadABSState(); }
       catch (e) { showToast(e.message, true); }
     }
-    async function removeABSBook(id) { try { await api("/api/media/abs/queue/" + encodeURIComponent(id), { method: "DELETE" }); await loadABSState(); loadStagedMedia(); } catch (e) { showToast(e.message, true); } }
+    async function removeABSBook(id) { try { if (absPlayingBookId === id) closeABSMiniPlayer(); await api("/api/media/abs/queue/" + encodeURIComponent(id), { method: "DELETE" }); await loadABSState(); loadStagedMedia(); } catch (e) { showToast(e.message, true); } }
     async function retryABSBook(id) { try { await api("/api/media/abs/queue/" + encodeURIComponent(id) + "/retry", { method: "POST" }); await loadABSState(); showToast("Re-queued"); } catch (e) { showToast(e.message, true); } }
     async function checkABSAutoGrab() {
       try { const res = await api("/api/media/abs/check", { method: "POST" }); await loadABSState(); showToast(res.added ? `Auto-queued ${res.added} book(s)` : "All books up to date"); }

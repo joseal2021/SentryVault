@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -160,6 +161,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/media/abs/queue", s.handleABSQueue)
 	s.mux.HandleFunc("DELETE /api/media/abs/queue/{id}", s.handleABSRemove)
 	s.mux.HandleFunc("POST /api/media/abs/queue/{id}/retry", s.handleABSRetry)
+	s.mux.HandleFunc("GET /api/media/abs/queue/{id}/files", s.handleABSBookFiles)
+	s.mux.HandleFunc("GET /api/media/abs/queue/{id}/audio", s.handleABSBookAudio)
 	s.mux.HandleFunc("POST /api/media/abs/check", s.handleABSCheck)
 	s.mux.HandleFunc("GET /setup", s.handleSetupPage)
 	s.mux.HandleFunc("GET /manifest.webmanifest", s.handleManifest)
@@ -1107,6 +1110,174 @@ func (s *Server) handleABSRetry(w http.ResponseWriter, r *http.Request) {
 	}
 	s.absGrabber.Wake()
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "requeued"})
+}
+
+type absPlayableFile struct {
+	Index int    `json:"index"`
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Size  int64  `json:"size"`
+}
+
+func isPlayableAudioExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".m4a", ".m4b", ".mp3", ".flac", ".ogg", ".wav", ".opus", ".aac", ".mp4":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Server) resolveABSBookFiles(itemID string) (media.ABSQueuedBook, string, []absPlayableFile, error) {
+	var book media.ABSQueuedBook
+	found := false
+	for _, b := range s.absGrabber.Store().ListBooks() {
+		if b.ItemID == itemID {
+			book = b
+			found = true
+			break
+		}
+	}
+	if !found || strings.TrimSpace(book.FolderRel) == "" {
+		return book, "", nil, os.ErrNotExist
+	}
+
+	clean := filepath.Clean(filepath.FromSlash(book.FolderRel))
+	if clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		return book, "", nil, os.ErrInvalid
+	}
+
+	cfg := s.store.Get()
+	roots := []string{cfg.Media.StagingDir}
+	if cfg.Media.MockMediaDir != "" {
+		roots = append(roots, cfg.Media.MockMediaDir)
+	}
+	if cfg.Media.MountPoint != "" {
+		roots = append(roots, cfg.Media.MountPoint)
+	}
+
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		dir := filepath.Join(root, clean)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		var names []string
+		sizes := make(map[string]int64)
+		for _, e := range entries {
+			if e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.HasSuffix(e.Name(), ".tmp") {
+				continue
+			}
+			if !isPlayableAudioExt(filepath.Ext(e.Name())) {
+				continue
+			}
+			info, iErr := e.Info()
+			if iErr != nil || info.Size() == 0 {
+				continue
+			}
+			names = append(names, e.Name())
+			sizes[e.Name()] = info.Size()
+		}
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		files := make([]absPlayableFile, len(names))
+		for i, n := range names {
+			files[i] = absPlayableFile{
+				Index: i,
+				Name:  n,
+				Label: strings.TrimSuffix(n, filepath.Ext(n)),
+				Size:  sizes[n],
+			}
+		}
+		return book, dir, files, nil
+	}
+	return book, "", nil, os.ErrNotExist
+}
+
+func (s *Server) handleABSBookFiles(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		writeError(w, http.StatusServiceUnavailable, "Audiobookshelf grabber not initialized")
+		return
+	}
+	book, _, files, err := s.resolveABSBookFiles(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "audiobook audio files not currently accessible (may still be downloading or flushed to Tesla USB)")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"item_id": book.ItemID,
+		"title":   book.Title,
+		"author":  book.Author,
+		"files":   files,
+	})
+}
+
+func (s *Server) handleABSBookAudio(w http.ResponseWriter, r *http.Request) {
+	if s.absGrabber == nil {
+		http.Error(w, "Audiobookshelf grabber not initialized", http.StatusServiceUnavailable)
+		return
+	}
+	_, bookDir, files, err := s.resolveABSBookFiles(r.PathValue("id"))
+	if err != nil || len(files) == 0 {
+		http.Error(w, "audiobook audio not currently accessible", http.StatusNotFound)
+		return
+	}
+
+	reqFile := strings.TrimSpace(r.URL.Query().Get("file"))
+	target := files[0].Name
+	if reqFile != "" {
+		if filepath.Base(reqFile) != reqFile || strings.ContainsAny(reqFile, `/\`) || strings.HasPrefix(reqFile, ".") {
+			http.Error(w, "invalid audio filename", http.StatusBadRequest)
+			return
+		}
+		matched := false
+		for _, f := range files {
+			if f.Name == reqFile {
+				target = f.Name
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			http.Error(w, "requested chapter file not found", http.StatusNotFound)
+			return
+		}
+	}
+
+	fullPath := filepath.Join(bookDir, target)
+	f, err := os.Open(fullPath)
+	if err != nil {
+		http.Error(w, "cannot open audiobook file", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.Error(w, "stat failed", http.StatusInternalServerError)
+		return
+	}
+
+	switch strings.ToLower(filepath.Ext(fullPath)) {
+	case ".mp3":
+		w.Header().Set("Content-Type", "audio/mpeg")
+	case ".m4a", ".m4b", ".mp4", ".aac":
+		w.Header().Set("Content-Type", "audio/mp4")
+	case ".opus", ".ogg":
+		w.Header().Set("Content-Type", "audio/ogg")
+	case ".flac":
+		w.Header().Set("Content-Type", "audio/flac")
+	case ".wav":
+		w.Header().Set("Content-Type", "audio/wav")
+	default:
+		w.Header().Set("Content-Type", "application/octet-stream")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, filepath.Base(fullPath), st.ModTime(), f)
 }
 
 func (s *Server) handleABSCheck(w http.ResponseWriter, r *http.Request) {
