@@ -73,8 +73,10 @@ type Engine struct {
 	startedAt time.Time
 	manualCh  chan struct{}
 	syncMu    sync.Mutex
+	loopDone  chan struct{}
 
 	mu             sync.RWMutex
+	started        bool
 	phase          Phase
 	paused         bool
 	wifiStatus     wifi.Status
@@ -108,6 +110,7 @@ func NewEngine(
 		logger:    logger,
 		startedAt: time.Now(),
 		manualCh:  make(chan struct{}, 1),
+		loopDone:  make(chan struct{}),
 		phase:     PhaseRecording,
 	}
 }
@@ -143,11 +146,25 @@ func (e *Engine) ToggleGadget(ctx context.Context) (bool, error) {
 		e.logger.Info("gadget", "USB drives manually detached via dashboard")
 		return false, nil
 	}
+	unmountOK := true
 	if e.mounter.IsMounted() {
-		_ = e.mounter.Unmount(ctx)
+		if err := e.mounter.Unmount(ctx); err != nil {
+			unmountOK = false
+			e.setError(err)
+			return false, fmt.Errorf("refusing USB attach while TeslaCam is mounted: %w", err)
+		}
 	}
 	if e.mediaMounter != nil && e.mediaMounter.IsMounted() {
-		_ = e.mediaMounter.Unmount(ctx)
+		if err := e.mediaMounter.Unmount(ctx); err != nil {
+			unmountOK = false
+			e.setError(err)
+			return false, fmt.Errorf("refusing USB attach while Media is mounted: %w", err)
+		}
+	}
+	if !unmountOK || e.mounter.IsMounted() || (e.mediaMounter != nil && e.mediaMounter.IsMounted()) {
+		err := fmt.Errorf("refusing USB attach: image still mounted")
+		e.setError(err)
+		return false, err
 	}
 	if err := e.gadget.Attach(ctx); err != nil {
 		return false, err
@@ -156,30 +173,58 @@ func (e *Engine) ToggleGadget(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// Wait blocks until the Engine background loop and any active sync cycle finish cleanly.
+func (e *Engine) Wait(ctx context.Context) error {
+	e.mu.RLock()
+	started := e.started
+	e.mu.RUnlock()
+	if !started {
+		return nil
+	}
+	select {
+	case <-e.loopDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (e *Engine) Start(ctx context.Context) {
-	// Ensure clean initial state: never mounted while attaching gadget
+	// Ensure clean initial state: never attach gadget while either image is mounted
+	canAttach := true
 	if e.mounter.IsMounted() {
 		if err := e.mounter.Unmount(ctx); err != nil {
-			e.logger.Warn("engine", "initial unmount warning: %v", err)
+			canAttach = false
+			e.logger.Error("engine", "initial unmount failed (refusing USB attach): %v", err)
+			e.setError(err)
 		}
 	}
 	if e.mediaMounter != nil && e.mediaMounter.IsMounted() {
 		if err := e.mediaMounter.Unmount(ctx); err != nil {
-			e.logger.Warn("engine", "initial media unmount warning: %v", err)
+			canAttach = false
+			e.logger.Error("engine", "initial media unmount failed (refusing USB attach): %v", err)
+			e.setError(err)
 		}
 	}
-	if err := e.gadget.Attach(ctx); err != nil {
-		e.logger.Error("engine", "initial USB gadget attach failed: %v", err)
-		e.setError(err)
-	} else {
-		e.logger.Info("engine", "USB gadget %q attached — ready for Tesla recording", e.gadget.Name())
-		e.setPhase(PhaseRecording)
-		system.SetStatusLED(system.LEDRecording)
+	if canAttach {
+		if err := e.gadget.Attach(ctx); err != nil {
+			e.logger.Error("engine", "initial USB gadget attach failed: %v", err)
+			e.setError(err)
+		} else {
+			e.logger.Info("engine", "USB gadget %q attached — ready for Tesla recording", e.gadget.Name())
+			e.setPhase(PhaseRecording)
+			system.SetStatusLED(system.LEDRecording)
+		}
 	}
 
 	e.refreshUsage()
 
+	e.mu.Lock()
+	e.started = true
+	e.mu.Unlock()
+
 	go func() {
+		defer close(e.loopDone)
 		for {
 			cfg := e.store.Get()
 			interval := time.Duration(cfg.WiFi.CheckIntervalSec) * time.Second
@@ -205,6 +250,9 @@ func (e *Engine) Start(ctx context.Context) {
 
 func (e *Engine) pollOnce(ctx context.Context, cfg config.Config) {
 	ws := e.wifiMon.Status(ctx, cfg.WiFi.HomeSSIDs)
+	if !cfg.WiFi.Provisioned && len(cfg.WiFi.HomeSSIDs) == 0 {
+		ws.IsHome = false
+	}
 	e.mu.Lock()
 	e.wifiStatus = ws
 	paused := e.paused
@@ -412,20 +460,31 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 		reattachCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
-		if e.mounter.IsMounted() {
+		camMounted := e.mounter.IsMounted()
+		if camMounted {
 			if err := e.mounter.Unmount(reattachCtx); err != nil {
-				e.logger.Error("storage", "Failed to unmount TeslaCam image: %v", err)
+				e.logger.Error("storage", "Failed to unmount TeslaCam image (refusing USB re-attach): %v", err)
 				e.setError(err)
+			} else {
+				camMounted = e.mounter.IsMounted()
 			}
 		}
-		if e.mediaMounter != nil && e.mediaMounter.IsMounted() {
+		mediaMounted := e.mediaMounter != nil && e.mediaMounter.IsMounted()
+		if mediaMounted {
 			if err := e.mediaMounter.Unmount(reattachCtx); err != nil {
-				e.logger.Error("media", "Failed to unmount media image: %v", err)
+				e.logger.Error("media", "Failed to unmount media image (refusing USB re-attach): %v", err)
 				e.setError(err)
+			} else {
+				mediaMounted = e.mediaMounter.IsMounted()
 			}
 		}
-		if !e.gadget.IsAttached() {
+		attachErr := false
+		if camMounted || mediaMounted {
+			attachErr = true
+			e.logger.Error("gadget", "Skipping USB re-attach because backing image is still mounted (preventing exFAT/FAT32 corruption)")
+		} else if !e.gadget.IsAttached() {
 			if err := e.gadget.Attach(reattachCtx); err != nil {
+				attachErr = true
 				e.logger.Error("gadget", "Failed to re-attach USB gadget: %v", err)
 				e.setError(err)
 			} else {
@@ -438,14 +497,22 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 		_ = e.ledger.RecordSyncRun(run)
 
 		e.mu.Lock()
-		e.lastSyncAt = &now
-		if e.paused {
+		if run.Status == "success" {
+			e.lastSyncAt = &now
+		}
+		if attachErr {
+			e.phase = PhaseError
+		} else if e.paused {
 			e.phase = PhasePaused
 		} else {
 			e.phase = PhaseRecording
 		}
 		e.mu.Unlock()
-		system.SetStatusLED(system.LEDIdle)
+		if attachErr || e.paused {
+			system.SetStatusLED(system.LEDIdle)
+		} else {
+			system.SetStatusLED(system.LEDRecording)
+		}
 	}()
 
 	var syncErrors []string
@@ -454,19 +521,26 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 	// 1. ZERO-DOWNTIME PATH (XFS/Btrfs reflink): snapshot & upload WITHOUT disconnecting Tesla!
 	if useZeroDowntime {
 		e.setPhase(PhaseSyncing)
-		snapDir, snapErr := e.snapshots.RefreshSnapshot(ctx, cfg.Storage.ImagePath)
+		_, snapErr := e.snapshots.RefreshSnapshot(ctx, cfg.Storage.ImagePath)
 		if snapErr != nil {
 			e.logger.Warn("snapshot", "Zero-downtime snapshot failed (%v) — falling back to exclusive mount", snapErr)
 			useZeroDowntime = false
 		} else {
 			e.logger.Info("snapshot", "Zero-downtime XFS reflink snapshot ready — Tesla continues recording uninterrupted!")
-			if usage, err := storage.GetDiskUsage(snapDir); err == nil {
-				e.mu.Lock()
-				e.imageUsage = usage
-				e.mu.Unlock()
+			heldDir, releaseSnap := e.snapshots.Hold()
+			if heldDir == "" {
+				e.logger.Warn("snapshot", "Snapshot released before upload started — falling back to exclusive mount")
+				useZeroDowntime = false
+			} else {
+				if usage, err := storage.GetDiskUsage(heldDir); err == nil {
+					e.mu.Lock()
+					e.imageUsage = usage
+					e.mu.Unlock()
+				}
+				uploadErrs := e.uploadFromMount(ctx, cfg, dests, heldDir, &run)
+				releaseSnap()
+				syncErrors = append(syncErrors, uploadErrs...)
 			}
-			uploadErrs := e.uploadFromMount(ctx, cfg, dests, snapDir, &run)
-			syncErrors = append(syncErrors, uploadErrs...)
 		}
 	}
 

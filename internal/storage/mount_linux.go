@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // LinuxMounter performs MBR partition-aware loop attachment (`losetup -P`),
@@ -56,9 +58,20 @@ func (m *LinuxMounter) mountWithMode(ctx context.Context, readOnly bool) (string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if isMountPointActive(m.mountPoint) {
-		m.mounted = true
-		return m.mountPoint, nil
+	if mounted, curRO := mountPointMode(m.mountPoint); mounted {
+		if !readOnly && curRO {
+			if err := m.unmountLocked(ctx); err != nil {
+				return "", fmt.Errorf("cannot remount %s rw: %w", m.mountPoint, err)
+			}
+		} else {
+			if m.loopDev == "" && m.imagePath != "" {
+				if devs := findLoopDevicesForImage(ctx, m.imagePath); len(devs) > 0 {
+					m.loopDev = devs[0]
+				}
+			}
+			m.mounted = true
+			return m.mountPoint, nil
+		}
 	}
 
 	if err := os.MkdirAll(m.mountPoint, 0o755); err != nil {
@@ -71,16 +84,15 @@ func (m *LinuxMounter) mountWithMode(ctx context.Context, readOnly bool) (string
 		return "", fmt.Errorf("losetup %s failed: %w (%s)", m.imagePath, err, strings.TrimSpace(string(loopOut)))
 	}
 	loopDev := strings.TrimSpace(string(loopOut))
-	targetDev := loopDev
-	if _, err := os.Stat(loopDev + "p1"); err == nil {
-		targetDev = loopDev + "p1"
-	}
+	targetDev := waitPartitionDevice(ctx, loopDev)
 
 	// Auto-detect actual filesystem (Tesla may reformat to exfat or vfat in-car)
 	fsType := probeFilesystem(ctx, targetDev, m.filesystem)
 
 	// Best-effort auto-repair before mounting (works for both vfat & exfat with -p)
-	_ = exec.CommandContext(ctx, "fsck", targetDev, "--", "-p").Run()
+	if !readOnly {
+		_ = exec.CommandContext(ctx, "fsck", targetDev, "--", "-p").Run()
+	}
 
 	opts := "rw,noatime"
 	if readOnly {
@@ -115,22 +127,63 @@ func (m *LinuxMounter) Trim(ctx context.Context) error {
 func (m *LinuxMounter) Unmount(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.unmountLocked(ctx)
+}
 
+func (m *LinuxMounter) unmountLocked(ctx context.Context) error {
 	if isMountPointActive(m.mountPoint) {
 		_ = exec.CommandContext(ctx, "sync").Run()
-		if out, err := exec.CommandContext(ctx, "umount", m.mountPoint).CombinedOutput(); err != nil {
-			// Fallback to lazy unmount so dead handles never block re-attaching USB to Tesla
-			if lErr := exec.CommandContext(ctx, "umount", "-l", m.mountPoint).Run(); lErr != nil {
-				return fmt.Errorf("umount %s failed: %w (%s)", m.mountPoint, err, strings.TrimSpace(string(out)))
+		// Retry normal umount with short backoff. NEVER fall back to lazy unmount (-l)
+		// because attaching USB while the kernel holds a rw mount corrupts FAT32/exFAT.
+		backoffs := []time.Duration{0, 400 * time.Millisecond, 1000 * time.Millisecond}
+		var lastErr error
+		var lastOut string
+		unmounted := false
+		for _, delay := range backoffs {
+			if delay > 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(delay):
+				}
 			}
+			out, err := exec.CommandContext(ctx, "umount", m.mountPoint).CombinedOutput()
+			if err == nil || !isMountPointActive(m.mountPoint) {
+				unmounted = true
+				break
+			}
+			lastErr = err
+			lastOut = strings.TrimSpace(string(out))
+		}
+		if !unmounted {
+			return fmt.Errorf("umount %s failed (refusing lazy unmount): %w (%s)", m.mountPoint, lastErr, lastOut)
 		}
 	}
 
+	seen := make(map[string]bool)
+	var devs []string
 	if m.loopDev != "" {
-		_ = exec.CommandContext(ctx, "losetup", "-d", m.loopDev).Run()
-		m.loopDev = ""
+		seen[m.loopDev] = true
+		devs = append(devs, m.loopDev)
+	}
+	if m.imagePath != "" {
+		for _, d := range findLoopDevicesForImage(ctx, m.imagePath) {
+			if !seen[d] {
+				seen[d] = true
+				devs = append(devs, d)
+			}
+		}
+	}
+	for _, d := range devs {
+		_ = exec.CommandContext(ctx, "losetup", "-d", d).Run()
+	}
+	if m.imagePath != "" {
+		if remaining := findLoopDevicesForImage(ctx, m.imagePath); len(remaining) > 0 {
+			return fmt.Errorf("loop device(s) still attached for %s: %v", m.imagePath, remaining)
+		}
 	}
 
+	m.loopDev = ""
 	m.mounted = false
 	return nil
 }
@@ -140,6 +193,43 @@ func (m *LinuxMounter) DiskUsage(path string) (UsageStats, error) {
 		path = m.mountPoint
 	}
 	return GetDiskUsage(path)
+}
+
+func waitPartitionDevice(ctx context.Context, loopDev string) string {
+	_ = exec.CommandContext(ctx, "udevadm", "settle", "--timeout=5").Run()
+	partDev := loopDev + "p1"
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for {
+		if _, err := os.Stat(partDev); err == nil {
+			return partDev
+		}
+		if time.Now().After(deadline) {
+			return loopDev
+		}
+		select {
+		case <-ctx.Done():
+			return loopDev
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func findLoopDevicesForImage(ctx context.Context, imagePath string) []string {
+	out, err := exec.CommandContext(ctx, "losetup", "-j", imagePath).Output()
+	if err != nil {
+		return nil
+	}
+	var devs []string
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if idx := strings.Index(line, ":"); idx > 0 {
+			dev := strings.TrimSpace(line[:idx])
+			if strings.HasPrefix(dev, "/dev/loop") {
+				devs = append(devs, dev)
+			}
+		}
+	}
+	return devs
 }
 
 func probeFilesystem(ctx context.Context, dev, fallback string) string {
@@ -153,17 +243,30 @@ func probeFilesystem(ctx context.Context, dev, fallback string) string {
 }
 
 func isMountPointActive(target string) bool {
+	mounted, _ := mountPointMode(target)
+	return mounted
+}
+
+func mountPointMode(target string) (bool, bool) {
+	clean := filepath.Clean(target)
 	raw, err := os.ReadFile("/proc/mounts")
 	if err != nil {
-		return false
+		return false, false
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[1] == target {
-			return true
+		if len(fields) >= 4 && filepath.Clean(fields[1]) == clean {
+			ro := false
+			for _, opt := range strings.Split(fields[3], ",") {
+				if opt == "ro" {
+					ro = true
+					break
+				}
+			}
+			return true, ro
 		}
 	}
-	return false
+	return false, false
 }
 
 func GetDiskUsage(path string) (UsageStats, error) {

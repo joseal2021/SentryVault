@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -130,6 +131,16 @@ func TestWebServerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(setupBody), "SentryVault Wi-Fi Setup") {
 		t.Fatalf("unexpected /setup response: status=%d", resp.StatusCode)
+	}
+
+	// Brand icon must remain accessible during captive portal mode (no redirect to /setup)
+	resp, err = noRedirectClient.Get(ts.URL + "/icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for /icon.png during captive portal, got %d", resp.StatusCode)
 	}
 
 	// Stop hotspot and verify diagnostics + speedtest endpoints
@@ -463,5 +474,48 @@ func TestWebServerEndpoints(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /api/media/abs/reorganize failed: status=%d", resp.StatusCode)
+	}
+
+	// 15. Streaming multipart upload directly to staging (no /tmp buffering)
+	var mpBuf bytes.Buffer
+	mw := multipart.NewWriter(&mpBuf)
+	_ = mw.WriteField("category", "Music")
+	_ = mw.WriteField("subfolder", "StreamTest")
+	fw, err := mw.CreateFormFile("files", "song.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write([]byte("streamed-mp3-data"))
+	_ = mw.Close()
+
+	resp, err = http.Post(ts.URL+"/api/media/upload", mw.FormDataContentType(), &mpBuf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("streaming POST /api/media/upload failed: status=%d", resp.StatusCode)
+	}
+	streamedPath := filepath.Join(store.Get().Media.StagingDir, "Music", "StreamTest", "song.mp3")
+	if raw, err := os.ReadFile(streamedPath); err != nil || string(raw) != "streamed-mp3-data" {
+		t.Fatalf("expected streamed upload at %s, got %q err=%v", streamedPath, string(raw), err)
+	}
+
+	// 16. HEAD /api/viewer/export?mode=grid short-circuits without spawning ffmpeg
+	mockRoot := filepath.Join(dir, "media")
+	snapMgr := storage.NewSnapshotManager(dir, filepath.Join(dir, "snap"), "exfat")
+	snapMgr.SetMockViewerRoot(mockRoot)
+	eng.SetSnapshots(snapMgr)
+	headEvDir := filepath.Join(mockRoot, "TeslaCam", "SentryClips", "2026-12-31_10-00-00")
+	_ = os.MkdirAll(headEvDir, 0o755)
+	_ = os.WriteFile(filepath.Join(headEvDir, "2026-12-31_10-00-00-front.mp4"), make([]byte, 128*1024), 0o644)
+	headReq, _ := http.NewRequest(http.MethodHead, ts.URL+"/api/viewer/export?key=SentryClips/2026-12-31_10-00-00&mode=grid", nil)
+	resp, err = http.DefaultClient.Do(headReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("HEAD /api/viewer/export?mode=grid expected 200, got %d", resp.StatusCode)
 	}
 }

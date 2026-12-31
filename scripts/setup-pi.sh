@@ -59,7 +59,7 @@ if mountpoint -q "${DATA_DIR}"; then
     cp -an /etc/NetworkManager/system-connections/. "${DATA_DIR}/config/nm-connections/" 2>/dev/null || true
   fi
   if ! grep -q "${DATA_DIR}/config/nm-connections" /etc/fstab; then
-    echo "${DATA_DIR}/config/nm-connections /etc/NetworkManager/system-connections none bind 0 0" >> /etc/fstab
+    echo "${DATA_DIR}/config/nm-connections /etc/NetworkManager/system-connections none bind,x-systemd.requires-mounts-for=${DATA_DIR} 0 0" >> /etc/fstab
     mount /etc/NetworkManager/system-connections || true
   fi
 fi
@@ -68,6 +68,7 @@ echo "==> [2/6] Configuring hostname (${TARGET_HOST}.local)..."
 if command -v hostnamectl >/dev/null 2>&1; then
   hostnamectl set-hostname "${TARGET_HOST}" || true
 fi
+systemctl enable --now NetworkManager || true
 systemctl enable --now avahi-daemon
 
 echo "==> [3/6] Enabling USB OTG Gadget (dwc2 + g_ether boot workaround + libcomposite) & power optimizations..."
@@ -83,7 +84,8 @@ append_if_missing() {
 }
 
 append_if_missing "# SentryVault USB OTG & power saving" "${BOOT_CFG}"
-append_if_missing "dtoverlay=dwc2" "${BOOT_CFG}"
+append_if_missing "[all]" "${BOOT_CFG}"
+append_if_missing "dtoverlay=dwc2,dr_mode=peripheral" "${BOOT_CFG}"
 append_if_missing "dtoverlay=disable-bt" "${BOOT_CFG}"
 append_if_missing "hdmi_blanking=2" "${BOOT_CFG}"
 
@@ -100,39 +102,64 @@ fi
 append_if_missing "dwc2" /etc/modules
 append_if_missing "libcomposite" /etc/modules
 
+wait_part_dev() {
+  local loopdev="$1"
+  local partdev="${loopdev}p1"
+  udevadm settle --timeout=5 2>/dev/null || true
+  local i=0
+  while [[ ! -b "${partdev}" && "${i}" -lt 20 ]]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  echo "${partdev}"
+}
+
 create_partitioned_image() {
   local img_path="$1"
   local size_gb="$2"
   local label="$3"
   local fs="$4"
+  local tmp_img="${img_path}.tmp"
+  local loopdev=""
 
+  cleanup_img() {
+    if [[ -n "${loopdev}" ]]; then
+      losetup -d "${loopdev}" 2>/dev/null || true
+      loopdev=""
+    fi
+    rm -f "${tmp_img}"
+  }
+
+  rm -f "${tmp_img}"
   echo "    Allocating ${size_gb}G MBR-partitioned image (${fs}) at ${img_path}..."
   if command -v fallocate >/dev/null 2>&1; then
-    fallocate -l "${size_gb}G" "${img_path}"
+    fallocate -l "${size_gb}G" "${tmp_img}" || { cleanup_img; return 1; }
   else
-    dd if=/dev/zero of="${img_path}" bs=1M count="$((size_gb * 1024))" status=progress
+    dd if=/dev/zero of="${tmp_img}" bs=1M count="$((size_gb * 1024))" status=progress || { cleanup_img; return 1; }
   fi
 
   # Create proper MBR partition table (preferred by Tesla MCU over raw superfloppy)
   if [[ "${fs}" == "exfat" ]]; then
-    echo "type=7" | sfdisk "${img_path}" >/dev/null
+    echo "type=7" | sfdisk "${tmp_img}" >/dev/null || { cleanup_img; return 1; }
   else
-    echo "type=c" | sfdisk "${img_path}" >/dev/null
+    echo "type=c" | sfdisk "${tmp_img}" >/dev/null || { cleanup_img; return 1; }
   fi
 
-  local loopdev
-  loopdev=$(losetup --show -f -P "${img_path}")
-  local partdev="${loopdev}p1"
+  loopdev=$(losetup --show -f -P "${tmp_img}") || { cleanup_img; return 1; }
+  local partdev
+  partdev=$(wait_part_dev "${loopdev}")
   if [[ "${fs}" == "exfat" ]]; then
-    mkfs.exfat -L "${label}" "${partdev}"
+    mkfs.exfat -L "${label}" "${partdev}" || { cleanup_img; return 1; }
   else
-    mkfs.vfat -F 32 -n "${label}" "${partdev}"
+    mkfs.vfat -F 32 -n "${label}" "${partdev}" || { cleanup_img; return 1; }
   fi
   losetup -d "${loopdev}"
+  loopdev=""
+  mv -f "${tmp_img}" "${img_path}"
 }
 
 echo "==> [4/6] Preparing ${DATA_DIR} directories and Dual-LUN backing images..."
-mkdir -p "${DATA_DIR}/bin" "${DATA_DIR}/config" "${DATA_DIR}/state" "${DATA_DIR}/backing" "${DATA_DIR}/media_staging" "${MOUNT_POINT}" "${MEDIA_MOUNT_POINT}"
+mkdir -p "${DATA_DIR}/bin" "${DATA_DIR}/config" "${DATA_DIR}/state" "${DATA_DIR}/backing" "${DATA_DIR}/media_staging" "${DATA_DIR}/tmp" "${MOUNT_POINT}" "${MEDIA_MOUNT_POINT}" /mnt/teslacam-snap
 
 AVAIL_GB=$(df -BG --output=avail "${DATA_DIR}" | tail -n 1 | tr -dc '0-9')
 IMG_PATH="${DATA_DIR}/backing/teslacam.img"
@@ -166,7 +193,8 @@ if [[ ! -f "${IMG_PATH}" ]]; then
 
   echo "    Initializing TeslaCam & TeslaTrackMode directories..."
   LOOP_CAM=$(losetup --show -f -P "${IMG_PATH}")
-  mount "${LOOP_CAM}p1" "${MOUNT_POINT}"
+  PART_CAM=$(wait_part_dev "${LOOP_CAM}")
+  mount "${PART_CAM}" "${MOUNT_POINT}"
   mkdir -p "${MOUNT_POINT}/TeslaCam/SentryClips" \
            "${MOUNT_POINT}/TeslaCam/SavedClips" \
            "${MOUNT_POINT}/TeslaCam/RecentClips" \
@@ -184,7 +212,8 @@ if [[ ! -f "${MEDIA_IMG_PATH}" && "${MEDIA_SIZE_GB}" -gt 0 ]]; then
 
   echo "    Initializing Tesla Media directory structure..."
   LOOP_MED=$(losetup --show -f -P "${MEDIA_IMG_PATH}")
-  mount "${LOOP_MED}p1" "${MEDIA_MOUNT_POINT}"
+  PART_MED=$(wait_part_dev "${LOOP_MED}")
+  mount "${PART_MED}" "${MEDIA_MOUNT_POINT}"
   mkdir -p "${MEDIA_MOUNT_POINT}/Music" \
            "${MEDIA_MOUNT_POINT}/Audiobooks" \
            "${MEDIA_MOUNT_POINT}/Playlists" \
@@ -249,8 +278,8 @@ else
   cat <<EOF > /etc/systemd/system/sentryvault.service
 [Unit]
 Description=SentryVault TeslaCam USB Gadget & Cloud Backup Daemon
-After=local-fs.target network-online.target avahi-daemon.service
-Wants=network-online.target
+After=local-fs.target NetworkManager.service avahi-daemon.service
+Wants=NetworkManager.service
 
 [Service]
 Type=simple
@@ -262,6 +291,7 @@ KillSignal=SIGTERM
 TimeoutStopSec=30
 Environment=GOMEMLIMIT=128MiB
 Environment=GOGC=50
+Environment=TMPDIR=${DATA_DIR}/tmp
 
 [Install]
 WantedBy=multi-user.target

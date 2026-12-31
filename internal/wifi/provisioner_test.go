@@ -93,3 +93,40 @@ func TestManagerFirstBootHandoverAndRollback(t *testing.T) {
 		t.Fatalf("expected reset trigger to reopen hotspot and clear Provisioned, got %+v", st)
 	}
 }
+
+func TestHotspotSSIDNeverTreatedAsHome(t *testing.T) {
+	if matchesHomeSSID("SentryVault-Setup", nil) {
+		t.Fatalf("SentryVault-Setup must never match home Wi-Fi when homeSSIDs is empty")
+	}
+	if matchesHomeSSID("sentryvault-setup", []string{"SentryVault-Setup"}) {
+		t.Fatalf("SentryVault-Setup must never match home Wi-Fi even if listed")
+	}
+	if !matchesHomeSSID("MyHome5G", nil) {
+		t.Fatalf("expected normal SSID to match when homeSSIDs is empty")
+	}
+
+	dir := t.TempDir()
+	defaults := config.DefaultConfig(dir)
+	defaults.Device.MockMode = true
+	defaults.WiFi.BootWaitSec = 0
+	defaults.WiFi.HotspotSSID = "SentryVault-Setup"
+	defaults.WiFi.HotspotIP = "192.168.4.1"
+
+	store, err := config.NewStore(filepath.Join(dir, "config.json"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mon := NewMockMonitor("SentryVault-Setup")
+	prov := NewMockProvisioner(mon)
+	mgr := NewManager(store, mon, prov, logging.NewRingLogger(50, io.Discard))
+	mgr.EnsureBootConnectivity(context.Background())
+
+	cfg := store.Get()
+	if cfg.WiFi.Provisioned {
+		t.Fatalf("device must NOT mark Provisioned=true while connected to hotspot SSID %q", mon.ssid)
+	}
+	if !mgr.IsHotspotActive() {
+		t.Fatalf("expected setup hotspot launched when only hotspot SSID was seen")
+	}
+}

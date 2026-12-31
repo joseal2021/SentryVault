@@ -240,9 +240,10 @@
     syncThemeBtn();
 
     let selectedSSID = "";
+    let lastNets = [];
 
     function escapeHtml(s) {
-      return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
     }
 
     function togglePass() {
@@ -262,13 +263,14 @@
     }
 
     function renderNetworks(nets) {
+      lastNets = nets || [];
       const list = document.getElementById("netList");
-      if (!nets || !nets.length) {
+      if (!lastNets.length) {
         list.innerHTML = '<div class="meta">No networks cached. Type your Wi-Fi name manually below or click Rescan.</div>';
         return;
       }
-      list.innerHTML = nets.map(n => `
-        <div class="net-item ${n.ssid === selectedSSID ? 'selected' : ''}" data-ssid="${escapeHtml(n.ssid)}" onclick="selectNet(${JSON.stringify(n.ssid)})">
+      list.innerHTML = lastNets.map((n, i) => `
+        <div class="net-item ${n.ssid === selectedSSID ? 'selected' : ''}" data-idx="${i}" data-ssid="${escapeHtml(n.ssid)}">
           <div>
             <div style="font-weight:460">${escapeHtml(n.ssid)}</div>
             <div class="meta">${escapeHtml(n.security || "WPA2")} ${n.in_use ? "· Connected" : ""}</div>
@@ -277,12 +279,26 @@
         </div>`).join("");
     }
 
+    document.getElementById("netList").addEventListener("click", (e) => {
+      const row = e.target.closest(".net-item");
+      if (!row) return;
+      const idx = parseInt(row.dataset.idx, 10);
+      if (!isNaN(idx) && lastNets[idx]) selectNet(lastNets[idx].ssid);
+    });
+
     async function loadSetupState() {
       try {
         const res = await fetch("/api/wifi/setup");
+        const errBox = document.getElementById("errBox");
+        if (res.status === 401) {
+          errBox.textContent = "Dashboard is locked — unlock on the main dashboard first.";
+          errBox.className = "alert err";
+          document.getElementById("backLink").style.display = "block";
+          return;
+        }
+        if (!res.ok) return;
         const st = await res.json();
         renderNetworks(st.scanned_networks || []);
-        const errBox = document.getElementById("errBox");
         if (st.last_error) {
           errBox.textContent = st.last_error;
           errBox.className = "alert err";

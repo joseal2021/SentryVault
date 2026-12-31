@@ -140,6 +140,33 @@ func SaveStagedUpload(stagingDir, category, subfolder, filename string, r io.Rea
 	return filepath.ToSlash(rel), n, nil
 }
 
+func isStagingTempOrPartial(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	lower := strings.ToLower(name)
+	return strings.HasSuffix(lower, ".tmp") ||
+		strings.HasSuffix(lower, ".part") ||
+		strings.HasSuffix(lower, ".ytdl") ||
+		strings.HasSuffix(lower, ".temp")
+}
+
+// SweepStaleStagingTemps removes leftover hidden/partial temp files from previous power cuts.
+func SweepStaleStagingTemps(stagingDir string) {
+	if strings.TrimSpace(stagingDir) == "" {
+		return
+	}
+	_ = filepath.Walk(stagingDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		if isStagingTempOrPartial(info.Name()) {
+			_ = os.Remove(path)
+		}
+		return nil
+	})
+}
+
 // ListStagedFiles returns all audio files queued in stagingDir waiting to be flushed into music.img.
 func ListStagedFiles(stagingDir string) ([]StagedFile, error) {
 	if _, err := os.Stat(stagingDir); errors.Is(err, os.ErrNotExist) {
@@ -150,7 +177,7 @@ func ListStagedFiles(stagingDir string) ([]StagedFile, error) {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if strings.HasPrefix(info.Name(), ".") || strings.HasSuffix(info.Name(), ".tmp") {
+		if isStagingTempOrPartial(info.Name()) {
 			return nil
 		}
 		rel, err := filepath.Rel(stagingDir, path)
@@ -169,55 +196,108 @@ func ListStagedFiles(stagingDir string) ([]StagedFile, error) {
 
 // DeleteStagedFile deletes a single queued file from stagingDir safely.
 func DeleteStagedFile(stagingDir, relPath string) error {
-	clean := filepath.Clean(filepath.FromSlash(relPath))
-	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+	trimmed := strings.TrimSpace(relPath)
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "\\") {
 		return errors.New("invalid relative path")
 	}
-	full := filepath.Join(stagingDir, clean)
-	return os.Remove(full)
+	clean := filepath.Clean(filepath.FromSlash(trimmed))
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
+		return errors.New("invalid relative path")
+	}
+	absStaging, err := filepath.Abs(stagingDir)
+	if err != nil {
+		return err
+	}
+	absTarget, err := filepath.Abs(filepath.Join(absStaging, clean))
+	if err != nil {
+		return err
+	}
+	relCheck, err := filepath.Rel(absStaging, absTarget)
+	if err != nil || relCheck == "." || strings.HasPrefix(relCheck, "..") {
+		return errors.New("invalid relative path")
+	}
+	info, err := os.Stat(absTarget)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return errors.New("cannot delete directory via file endpoint")
+	}
+	return os.Remove(absTarget)
 }
 
-// FlushStaging moves all staged web uploads into the mounted media image root.
+// FlushStaging atomically moves all completed staged uploads into the mounted media image root,
+// skipping partial/temp files and any tracks/books actively being downloaded.
 func (s *Syncer) FlushStaging(stagingDir, mediaRoot string) (int, int64, error) {
 	if _, err := os.Stat(stagingDir); errors.Is(err, os.ErrNotExist) {
 		return 0, 0, nil
 	}
 	var moved int
 	var totalBytes int64
+	flushed := make(map[string]bool)
 	err := filepath.Walk(stagingDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return nil
 		}
-		if strings.HasPrefix(info.Name(), ".") || strings.HasSuffix(info.Name(), ".tmp") {
+		if isStagingTempOrPartial(info.Name()) {
 			return nil
 		}
 		rel, err := filepath.Rel(stagingDir, path)
 		if err != nil {
 			return err
 		}
+		relSlash := filepath.ToSlash(rel)
+		if s.ytPlaylists != nil && s.ytPlaylists.IsFileDownloading(relSlash) {
+			return nil
+		}
+		if s.absStore != nil && s.absStore.IsFolderDownloading(relSlash) {
+			return nil
+		}
 		dst := filepath.Join(mediaRoot, rel)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
-		n, err := copyFile(path, dst)
+		n, err := copyFileAtomic(path, dst)
 		if err != nil {
 			return err
 		}
 		_ = os.Remove(path)
+		flushed[relSlash] = true
 		moved++
 		totalBytes += n
 		return nil
 	})
+	pruneEmptyStagingDirs(stagingDir)
 	if moved > 0 {
 		s.logInfo("Flushed %d staged upload(s) (%.1f MB) into media drive", moved, float64(totalBytes)/(1024*1024))
 		if s.ytPlaylists != nil {
-			s.ytPlaylists.MarkAllReadyAsSynced()
+			s.ytPlaylists.MarkFlushedAsSynced(flushed)
 		}
 		if s.absStore != nil {
-			s.absStore.MarkAllReadyAsSynced()
+			s.absStore.MarkFlushedFoldersSynced(stagingDir)
 		}
 	}
 	return moved, totalBytes, err
+}
+
+func pruneEmptyStagingDirs(root string) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return
+	}
+	var dirs []string
+	_ = filepath.Walk(absRoot, func(path string, info os.FileInfo, err error) error {
+		if err == nil && info.IsDir() && path != absRoot {
+			dirs = append(dirs, path)
+		}
+		return nil
+	})
+	for i := len(dirs) - 1; i >= 0; i-- {
+		entries, err := os.ReadDir(dirs[i])
+		if err == nil && len(entries) == 0 {
+			_ = os.Remove(dirs[i])
+		}
+	}
 }
 
 // SyncAll flushes web-staged uploads and executes all enabled MediaSource syncers into mediaRoot.
@@ -320,20 +400,42 @@ func (s *Syncer) downloadToFile(ctx context.Context, req *http.Request, dstPath 
 	return n, nil
 }
 
-func copyFile(src, dst string) (int64, error) {
+func copyFileAtomic(src, dst string) (int64, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, err
 	}
 	defer in.Close()
 
-	out, err := os.Create(dst)
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".flush-*")
 	if err != nil {
 		return 0, err
 	}
-	defer out.Close()
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
 
-	return io.Copy(out, in)
+	n, err := io.Copy(tmp, in)
+	if err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	if err := tmp.Close(); err != nil {
+		return 0, err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		return 0, err
+	}
+	cleanup = false
+	return n, nil
 }
 
 var invalidFATChars = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]+`)

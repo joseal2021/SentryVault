@@ -2,7 +2,9 @@ package syncer
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"sentryvault/internal/config"
@@ -30,13 +32,22 @@ func PruneEvents(
 		return PruneResult{}, nil
 	}
 
-	// Sort oldest first
+	// Sort oldest first; never os.RemoveAll flat root directories (RecentClips / TeslaTrackMode).
 	candidates := make([]storage.ClipEvent, 0, len(events))
-	for _, ev := range events {
-		if ev.FolderType == "RecentClips" && !ret.PruneRecentClips {
+	var recentClipEv *storage.ClipEvent
+	for i := range events {
+		ev := events[i]
+		if ev.FolderType == "TeslaTrackMode" {
 			continue
 		}
-		if ret.DeleteOnlyUploaded && !ledger.IsUploadedToAny(ev.Key, primaryDestIDs) {
+		if ev.FolderType == "RecentClips" {
+			if ret.PruneRecentClips && (!ret.DeleteOnlyUploaded || ledger.IsUploadedToAny(ev.Key, primaryDestIDs, ev.TotalBytes)) {
+				cp := ev
+				recentClipEv = &cp
+			}
+			continue
+		}
+		if ret.DeleteOnlyUploaded && !ledger.IsUploadedToAny(ev.Key, primaryDestIDs, ev.TotalBytes) {
 			continue
 		}
 		candidates = append(candidates, ev)
@@ -88,5 +99,75 @@ func PruneEvents(
 		}
 	}
 
+	// Prune individual oldest .mp4 files inside RecentClips while preserving the directory itself.
+	if recentClipEv != nil {
+		prunedFiles, freedBytes, err := pruneFlatMP4Files(recentClipEv.AbsPath, cutoff, overSpaceThreshold, hysteresisTarget, &usedBytes, totalBytes, usage.UsedPercent)
+		if err != nil {
+			return res, err
+		}
+		if prunedFiles > 0 {
+			res.EventsPruned += prunedFiles
+			res.BytesPruned += freedBytes
+		}
+	}
+
 	return res, nil
+}
+
+func pruneFlatMP4Files(dir string, cutoff time.Time, overSpaceThreshold bool, hysteresisTarget float64, usedBytes *uint64, totalBytes uint64, fallbackPct float64) (int, int64, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0, err
+	}
+	type mp4File struct {
+		path    string
+		modTime time.Time
+		size    int64
+	}
+	var files []mp4File
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".mp4") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, mp4File{
+			path:    filepath.Join(dir, e.Name()),
+			modTime: info.ModTime().UTC(),
+			size:    info.Size(),
+		})
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].modTime.Before(files[j].modTime)
+	})
+
+	currentPct := func() float64 {
+		if totalBytes == 0 {
+			return fallbackPct
+		}
+		return float64(*usedBytes) / float64(totalBytes) * 100.0
+	}
+
+	pruned := 0
+	var freed int64
+	for _, f := range files {
+		tooOld := !cutoff.IsZero() && f.modTime.Before(cutoff)
+		needSpace := overSpaceThreshold && currentPct() > hysteresisTarget
+		if !tooOld && !needSpace {
+			continue
+		}
+		if err := os.Remove(f.path); err != nil {
+			return pruned, freed, err
+		}
+		pruned++
+		freed += f.size
+		if uint64(f.size) <= *usedBytes {
+			*usedBytes -= uint64(f.size)
+		} else {
+			*usedBytes = 0
+		}
+	}
+	return pruned, freed, nil
 }

@@ -51,6 +51,88 @@ func TestStagingUploadAndFlush(t *testing.T) {
 	if len(stagedAfter) != 0 {
 		t.Fatalf("expected empty staging after flush, got %d", len(stagedAfter))
 	}
+
+	// Reject deleting staging root "." or traversal paths
+	for _, bad := range []string{"", ".", "..", "../outside.mp3", "/etc/passwd", `\evil.mp3`} {
+		if err := DeleteStagedFile(staging, bad); err == nil {
+			t.Fatalf("expected DeleteStagedFile(%q) to be rejected", bad)
+		}
+	}
+}
+
+func TestFlushStagingSkipsPartialsAndActiveDownloads(t *testing.T) {
+	base := t.TempDir()
+	staging := filepath.Join(base, "staging")
+	mediaRoot := filepath.Join(base, "music_drive")
+
+	// Partial/temp files must never be listed or flushed
+	_ = os.MkdirAll(filepath.Join(staging, "Playlists", "Mix"), 0o755)
+	_ = os.WriteFile(filepath.Join(staging, "Playlists", "Mix", "dl.part"), []byte("partial"), 0o644)
+	_ = os.WriteFile(filepath.Join(staging, "Playlists", "Mix", "dl.ytdl"), []byte("ytdl"), 0o644)
+	_ = os.WriteFile(filepath.Join(staging, "Playlists", "Mix", ".hidden.mp3"), []byte("dot"), 0o644)
+
+	// Completed file in a book currently ABSDownloading must be skipped
+	absStore, err := NewABSStore(filepath.Join(base, "abs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = absStore.QueueBooks([]ABSBookSummary{{ItemID: "b1", Title: "Dune", Author: "Frank Herbert", NumFiles: 2}})
+	absStore.SetBookFolder("b1", "Audiobooks/Dune")
+	absStore.UpdateProgress("b1", 1, 2, 50)
+	_ = os.MkdirAll(filepath.Join(staging, "Audiobooks", "Dune"), 0o755)
+	_ = os.WriteFile(filepath.Join(staging, "Audiobooks", "Dune", "01 - Ch1.m4a"), []byte("ch1"), 0o644)
+
+	// Active downloading YT track must be skipped; ready YT track must flush and flip to synced
+	ytStore, err := NewYTPlaylistStore(filepath.Join(base, "yt.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := ytStore.CreatePlaylist("Mix", "mp3", "192K", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ytStore.AddTracks(pl.ID, []SearchResult{
+		{VideoID: "vid11111111", Title: "Active", Artist: "A"},
+		{VideoID: "vid22222222", Title: "Done", Artist: "B"},
+	})
+	_ = ytStore.SetTrackState(pl.ID, "vid11111111", TrackDownloading, "Playlists/Mix/01 - A - Active.mp3", "")
+	_ = ytStore.SetTrackState(pl.ID, "vid22222222", TrackReady, "Playlists/Mix/02 - B - Done.mp3", "")
+	_ = os.WriteFile(filepath.Join(staging, "Playlists", "Mix", "01 - A - Active.mp3"), []byte("wip"), 0o644)
+	_ = os.WriteFile(filepath.Join(staging, "Playlists", "Mix", "02 - B - Done.mp3"), []byte("done"), 0o644)
+
+	syncer := NewSyncer(nil, logging.NewRingLogger(50, io.Discard))
+	syncer.SetABSStore(absStore)
+	syncer.SetYTPlaylists(ytStore)
+
+	moved, _, err := syncer.FlushStaging(staging, mediaRoot)
+	if err != nil {
+		t.Fatalf("FlushStaging failed: %v", err)
+	}
+	if moved != 1 {
+		t.Fatalf("expected only 1 completed file flushed, got %d", moved)
+	}
+	if _, err := os.Stat(filepath.Join(mediaRoot, "Playlists", "Mix", "02 - B - Done.mp3")); err != nil {
+		t.Fatalf("expected completed track flushed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(mediaRoot, "Playlists", "Mix", "01 - A - Active.mp3")); !os.IsNotExist(err) {
+		t.Fatalf("active downloading track must not be flushed")
+	}
+	if _, err := os.Stat(filepath.Join(mediaRoot, "Audiobooks", "Dune", "01 - Ch1.m4a")); !os.IsNotExist(err) {
+		t.Fatalf("active downloading audiobook must not be flushed")
+	}
+	if _, err := os.Stat(filepath.Join(mediaRoot, "Playlists", "Mix", "dl.part")); !os.IsNotExist(err) {
+		t.Fatalf(".part file must not be flushed")
+	}
+	// Check track statuses updated precisely
+	gotPL := ytStore.List()[0]
+	for _, tr := range gotPL.Tracks {
+		if tr.VideoID == "vid11111111" && tr.Status != TrackDownloading {
+			t.Fatalf("expected active track to remain downloading, got %s", tr.Status)
+		}
+		if tr.VideoID == "vid22222222" && tr.Status != TrackSynced {
+			t.Fatalf("expected flushed track to become synced, got %s", tr.Status)
+		}
+	}
 }
 
 func TestPodcastRSSSyncAndPrune(t *testing.T) {

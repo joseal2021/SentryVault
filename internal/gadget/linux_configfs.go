@@ -75,36 +75,58 @@ func (c *ConfigFSController) Attach(ctx context.Context) error {
 		return fmt.Errorf("backing image %s missing: %w", c.camImagePath, err)
 	}
 
-	mediaActive := c.hasMediaImage()
-	if err := c.ensureConfigFS(ctx, mediaActive); err != nil {
-		return err
-	}
-
+	_ = exec.CommandContext(ctx, "modprobe", "libcomposite").Run()
 	udcName, err := findFirstUDC()
 	if err != nil {
 		return err
 	}
 
+	mediaActive := c.hasMediaImage()
 	gdir := c.gadgetDir()
-	// Bind LUN 0 (TeslaCam read-write)
+	udcPath := filepath.Join(gdir, "UDC")
 	lun0File := filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "file")
+	lun1File := filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "file")
+
+	// Check if ConfigFS gadget is already bound (e.g. daemon restart / OTA update)
+	// before rewriting attributes to avoid -EBUSY.
+	if rawUDC, err := os.ReadFile(udcPath); err == nil {
+		curUDC := strings.TrimSpace(string(rawUDC))
+		if curUDC != "" {
+			curLun0, _ := os.ReadFile(lun0File)
+			lun0OK := strings.TrimSpace(string(curLun0)) == c.camImagePath
+			lun1OK := false
+			if mediaActive {
+				curLun1, err1 := os.ReadFile(lun1File)
+				lun1OK = err1 == nil && strings.TrimSpace(string(curLun1)) == c.mediaImagePath
+			} else {
+				curLun1, err1 := os.ReadFile(lun1File)
+				lun1OK = errors.Is(err1, os.ErrNotExist) || strings.TrimSpace(string(curLun1)) == ""
+			}
+			if curUDC == udcName && lun0OK && lun1OK {
+				c.attached = true
+				return nil
+			}
+			// Bound with stale/mismatched config: cleanly detach before reconfiguring.
+			if err := c.detachLocked(ctx); err != nil {
+				return fmt.Errorf("detach stale gadget before attach: %w", err)
+			}
+		}
+	}
+
+	if err := c.ensureConfigFS(ctx, mediaActive); err != nil {
+		return err
+	}
+
+	// Bind LUN 0 (TeslaCam read-write)
 	if err := writeSysfs(lun0File, c.camImagePath); err != nil {
 		return fmt.Errorf("set lun.0 file: %w", err)
 	}
 
 	// Bind LUN 1 (Tesla Media read-only) if music.img exists
 	if mediaActive {
-		lun1File := filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "file")
 		if err := writeSysfs(lun1File, c.mediaImagePath); err != nil {
 			return fmt.Errorf("set lun.1 file: %w", err)
 		}
-	}
-
-	udcPath := filepath.Join(gdir, "UDC")
-	current, _ := os.ReadFile(udcPath)
-	if strings.TrimSpace(string(current)) == udcName {
-		c.attached = true
-		return nil
 	}
 
 	if err := writeSysfs(udcPath, udcName); err != nil {
@@ -117,7 +139,10 @@ func (c *ConfigFSController) Attach(ctx context.Context) error {
 func (c *ConfigFSController) Detach(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.detachLocked(ctx)
+}
 
+func (c *ConfigFSController) detachLocked(ctx context.Context) error {
 	gdir := c.gadgetDir()
 	udcPath := filepath.Join(gdir, "UDC")
 	if _, err := os.Stat(udcPath); errors.Is(err, os.ErrNotExist) {
@@ -148,6 +173,9 @@ func (c *ConfigFSController) Detach(ctx context.Context) error {
 	_ = os.Remove(filepath.Join(gdir, "strings", "0x409"))
 	_ = os.Remove(gdir)
 
+	// Mark detached immediately after unbinding UDC and tearing down ConfigFS
+	c.attached = false
+
 	// Flush host/kernel caches before returning
 	_ = exec.CommandContext(ctx, "sync").Run()
 	select {
@@ -156,7 +184,6 @@ func (c *ConfigFSController) Detach(ctx context.Context) error {
 	case <-time.After(1500 * time.Millisecond):
 	}
 
-	c.attached = false
 	return nil
 }
 
@@ -182,35 +209,46 @@ func (c *ConfigFSController) ensureConfigFS(ctx context.Context, withMediaLUN bo
 
 	serial := readPiSerial()
 	camInquiry := formatInquiry("SentryVault CAM", c.camImagePath)
-	files := map[string]string{
-		filepath.Join(gdir, "idVendor"):                                           "0x1d6b",
-		filepath.Join(gdir, "idProduct"):                                          "0x0104",
-		filepath.Join(gdir, "bcdDevice"):                                          "0x0100",
-		filepath.Join(gdir, "bcdUSB"):                                             "0x0200",
-		filepath.Join(gdir, "strings", "0x409", "serialnumber"):                   "SV-" + serial,
-		filepath.Join(gdir, "strings", "0x409", "manufacturer"):                   "SentryVault",
-		filepath.Join(gdir, "strings", "0x409", "product"):                        "SentryVault TeslaCam & Media",
-		filepath.Join(gdir, "configs", "c.1", "strings", "0x409", "configuration"): "Dual-LUN Mass Storage",
-		filepath.Join(gdir, "configs", "c.1", "MaxPower"):                         "200", // Pi Zero 2 W safe USB power budget
-		filepath.Join(gdir, "functions", "mass_storage.0", "stall"):               "0",
-		filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "removable"):  "1",
-		filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "ro"):         "0",
-		filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "nofua"):      "0",
-		filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "cdrom"):      "0",
-		filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "inquiry_string"): camInquiry,
+	type sysfsAttr struct {
+		path string
+		val  string
+	}
+	attrs := []sysfsAttr{
+		// Device descriptors
+		{filepath.Join(gdir, "idVendor"), "0x1d6b"},
+		{filepath.Join(gdir, "idProduct"), "0x0104"},
+		{filepath.Join(gdir, "bcdDevice"), "0x0100"},
+		{filepath.Join(gdir, "bcdUSB"), "0x0200"},
+		// Device strings
+		{filepath.Join(gdir, "strings", "0x409", "serialnumber"), "SV-" + serial},
+		{filepath.Join(gdir, "strings", "0x409", "manufacturer"), "SentryVault"},
+		{filepath.Join(gdir, "strings", "0x409", "product"), "SentryVault TeslaCam & Media"},
+		// Config descriptors & strings
+		{filepath.Join(gdir, "configs", "c.1", "MaxPower"), "500"},
+		{filepath.Join(gdir, "configs", "c.1", "strings", "0x409", "configuration"), "Dual-LUN Mass Storage"},
+		// Function attributes
+		{filepath.Join(gdir, "functions", "mass_storage.0", "stall"), "0"},
+		// LUN 0 (TeslaCam read-write) in strict deterministic order
+		{filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "cdrom"), "0"},
+		{filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "ro"), "0"},
+		{filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "removable"), "1"},
+		{filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "nofua"), "0"},
+		{filepath.Join(gdir, "functions", "mass_storage.0", "lun.0", "inquiry_string"), camInquiry},
 	}
 	if withMediaLUN {
 		mediaInquiry := formatInquiry("SentryVault MEDIA", c.mediaImagePath)
-		files[filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "removable")] = "1"
-		files[filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "ro")] = "1" // Read-only to Tesla
-		files[filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "nofua")] = "0"
-		files[filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "cdrom")] = "0"
-		files[filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "inquiry_string")] = mediaInquiry
+		attrs = append(attrs,
+			sysfsAttr{filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "cdrom"), "0"},
+			sysfsAttr{filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "ro"), "1"},
+			sysfsAttr{filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "removable"), "1"},
+			sysfsAttr{filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "nofua"), "0"},
+			sysfsAttr{filepath.Join(gdir, "functions", "mass_storage.0", "lun.1", "inquiry_string"), mediaInquiry},
+		)
 	}
 
-	for path, val := range files {
-		if err := writeSysfs(path, val); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
+	for _, a := range attrs {
+		if err := writeSysfs(a.path, a.val); err != nil {
+			return fmt.Errorf("write %s: %w", a.path, err)
 		}
 	}
 

@@ -51,10 +51,16 @@ func TestLedgerPersistenceAndDedup(t *testing.T) {
 	if reloaded.IsUploadedTo(key, "nas-1", 150_000_000) {
 		t.Fatalf("expected larger updated folder to require re-upload")
 	}
-	if !reloaded.IsUploadedToAny(key, []string{"nas-1"}) {
+	if !reloaded.IsUploadedToAny(key, []string{"nas-1"}, 120_000_000) {
 		t.Fatalf("expected IsUploadedToAny true for nas-1")
 	}
-	if reloaded.IsUploadedToAny(key, []string{"gdrive-1"}) {
+	if reloaded.IsUploadedToAny(key, []string{"nas-1"}, 150_000_000) {
+		t.Fatalf("expected IsUploadedToAny false when event grew past receipt bytes")
+	}
+	if reloaded.IsUploadedToAny(key, []string{"gdrive-1"}, 120_000_000) {
 		t.Fatalf("expected IsUploadedToAny false for gdrive-1")
+	}
+	if reloaded.IsUploadedToAny(key, nil, 150_000_000) {
+		t.Fatalf("expected IsUploadedToAny false for any destination when event grew past receipt bytes")
 	}
 }

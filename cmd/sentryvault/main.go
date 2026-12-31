@@ -135,6 +135,16 @@ func main() {
 		up = uploader.NewRcloneUploader()
 	}
 
+	tmpDir := filepath.Join(absData, "tmp")
+	if err := os.MkdirAll(tmpDir, 0o755); err == nil {
+		if entries, err := os.ReadDir(tmpDir); err == nil {
+			for _, e := range entries {
+				_ = os.RemoveAll(filepath.Join(tmpDir, e.Name()))
+			}
+		}
+	}
+	media.SweepStaleStagingTemps(cfg.Media.StagingDir)
+
 	notifier := notify.NewDispatcher(nil)
 	wifiMgr := wifi.NewManager(store, wifiMon, wifiProv, logger)
 	snapMgr := storage.NewSnapshotManager(absData, "/mnt/teslacam-snap", cfg.Storage.Filesystem)
@@ -185,6 +195,7 @@ func main() {
 		if notes := system.ApplyPiZero2WTuning(ctx); len(notes) > 0 {
 			logger.Info("system", "Applied Pi Zero 2 W tuning: %v", notes)
 		}
+		snapMgr.CleanupStale(ctx)
 		wifi.StartFirmwareWatchdog(ctx, logger)
 	}
 
@@ -215,9 +226,13 @@ func main() {
 	<-ctx.Done()
 	logger.Info("main", "Shutting down SentryVault...")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	if err := engine.Wait(shutdownCtx); err != nil {
+		logger.Warn("main", "Timed out waiting for sync engine shutdown: %v", err)
+	}
+	snapMgr.Release(shutdownCtx)
 }
 
 func seedMockMediaIfEmpty(mediaDir string, logger *logging.RingLogger) {

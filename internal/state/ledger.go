@@ -179,9 +179,9 @@ func (l *Ledger) IsUploadedTo(eventKey, destID string, currentBytes int64) bool 
 	return receipt.Bytes >= currentBytes
 }
 
-// IsUploadedToAny returns true if eventKey has been uploaded to any of the provided destination IDs.
-// If requiredIDs is empty, returns true if uploaded to at least one destination.
-func (l *Ledger) IsUploadedToAny(eventKey string, requiredIDs []string) bool {
+// IsUploadedToAny returns true if eventKey has been uploaded to any of the provided destination IDs
+// with at least currentBytes bytes. If requiredIDs is empty, checks any destination.
+func (l *Ledger) IsUploadedToAny(eventKey string, requiredIDs []string, currentBytes int64) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
@@ -190,10 +190,15 @@ func (l *Ledger) IsUploadedToAny(eventKey string, requiredIDs []string) bool {
 		return false
 	}
 	if len(requiredIDs) == 0 {
-		return true
+		for _, receipt := range rec.Uploads {
+			if receipt.Bytes >= currentBytes {
+				return true
+			}
+		}
+		return false
 	}
 	for _, id := range requiredIDs {
-		if _, ok := rec.Uploads[id]; ok {
+		if receipt, ok := rec.Uploads[id]; ok && receipt.Bytes >= currentBytes {
 			return true
 		}
 	}

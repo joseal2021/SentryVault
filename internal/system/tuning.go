@@ -54,18 +54,19 @@ func ApplyPiZero2WTuning(ctx context.Context) []string {
 	var notes []string
 
 	// Unload boot-time g_ether placeholder before ConfigFS mass storage gadget attaches
+	_ = exec.CommandContext(ctx, "ip", "link", "set", "usb0", "down").Run()
 	_ = exec.CommandContext(ctx, "modprobe", "-r", "g_ether").Run()
 
 	// Power down HDMI to save ~25mA on the Tesla USB port
 	_ = exec.CommandContext(ctx, "tvservice", "-o").Run()
 
-	// Flush dirty pages continuously in 64KB chunks instead of buffering tens of MB,
-	// preventing USB Mass Storage I/O stalls (Tesla red-X Dashcam errors) and power-cut loss.
-	if os.WriteFile("/proc/sys/vm/dirty_background_bytes", []byte("65536\n"), 0o644) == nil {
-		notes = append(notes, "vm.dirty_background_bytes=65536")
+	// Cap dirty page cache to 4MB background / 16MB hard limit on 512 MB Pi Zero 2 W
+	// to prevent USB Mass Storage I/O stalls (Tesla red-X Dashcam errors) and power-cut loss.
+	if os.WriteFile("/proc/sys/vm/dirty_background_bytes", []byte("4194304\n"), 0o644) == nil {
+		notes = append(notes, "vm.dirty_background_bytes=4194304")
 	}
-	if os.WriteFile("/proc/sys/vm/dirty_ratio", []byte("80\n"), 0o644) == nil {
-		notes = append(notes, "vm.dirty_ratio=80")
+	if os.WriteFile("/proc/sys/vm/dirty_bytes", []byte("16777216\n"), 0o644) == nil {
+		notes = append(notes, "vm.dirty_bytes=16777216")
 	}
 
 	// Conservative CPU governor reduces peak current spikes and thermal throttling in glovebox

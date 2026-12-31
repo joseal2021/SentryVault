@@ -36,9 +36,13 @@ func (s *Server) handleTeslaStudioState(w http.ResponseWriter, _ *http.Request) 
 // handleLockChimeUpload accepts any audio file, trims & converts it via ffmpeg into a
 // Tesla-compliant <1 MiB LockChime.wav in StagingDir (and keeps a preview copy in state/).
 func (s *Server) handleLockChimeUpload(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseMultipartForm(24 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 40<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid upload form: "+err.Error())
 		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 	}
 	f, header, err := r.FormFile("file")
 	if err != nil {
@@ -53,14 +57,18 @@ func (s *Server) handleLockChimeUpload(w http.ResponseWriter, r *http.Request) {
 		durationSec = 5.0
 	}
 
-	tmpDir, err := os.MkdirTemp("", "sentryvault-chime-*")
+	tmpDir, err := os.MkdirTemp(s.tempDir(), "sentryvault-chime-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	defer os.RemoveAll(tmpDir)
 
-	inPath := filepath.Join(tmpDir, filepath.Base(header.Filename))
+	inExt := strings.ToLower(filepath.Ext(filepath.Base(header.Filename)))
+	if inExt == "" || len(inExt) > 10 || strings.ContainsAny(inExt, `/\`) {
+		inExt = ".bin"
+	}
+	inPath := filepath.Join(tmpDir, "input"+inExt)
 	inFile, err := os.Create(inPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

@@ -73,7 +73,7 @@ func ConvertToLockChime(ctx context.Context, ffmpegBin, inputPath, outputWAVPath
 	// If ffmpeg is unavailable and the input is already a valid <1 MiB WAV, copy it directly.
 	if _, lookErr := exec.LookPath(ffmpeg); lookErr != nil {
 		if isValidTeslaWAV(inputPath) {
-			n, err := copyFile(inputPath, outputWAVPath)
+			n, err := copyFileAtomic(inputPath, outputWAVPath)
 			if err != nil {
 				return LockChimeInfo{}, err
 			}

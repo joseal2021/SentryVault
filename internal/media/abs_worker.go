@@ -16,6 +16,7 @@ import (
 
 	"sentryvault/internal/config"
 	"sentryvault/internal/logging"
+	"sentryvault/internal/storage"
 )
 
 // ABSAutoGrabber provides interactive Audiobookshelf login, library/collection/book browsing,
@@ -457,6 +458,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 		}
 	}
 	g.absStore.SetBookMeta(book.ItemID, seriesName, seriesSeq, coverPath != "")
+	g.absStore.SetBookFolder(book.ItemID, folderRel)
 
 	files := detail.Media.AudioFiles
 	if len(files) == 0 {
@@ -492,6 +494,13 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 				g.logger.Info("abs-grab", "Audiobook %q already split (%d chapters) -> %s", title, len(apiChapters), folderRel)
 			}
 			return
+		}
+
+		if af.Metadata.Size > 0 {
+			if err := checkFreeDiskSpace(bookDir, af.Metadata.Size*2); err != nil {
+				_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 1)
+				return
+			}
 		}
 
 		rawSrc := filepath.Join(bookDir, ".source-download"+srcExt)
@@ -593,6 +602,13 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 			continue
 		}
 
+		if af.Metadata.Size > 0 {
+			if err := checkFreeDiskSpace(bookDir, af.Metadata.Size); err != nil {
+				_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), len(files))
+				return
+			}
+		}
+
 		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, detail.ID, af.Ino)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 		if err != nil {
@@ -648,6 +664,24 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+const minFreeDiskReserveBytes uint64 = 256 * 1024 * 1024
+
+func checkFreeDiskSpace(dir string, requiredBytes int64) error {
+	if requiredBytes <= 0 {
+		return nil
+	}
+	usage, err := storage.GetDiskUsage(dir)
+	if err != nil || usage.TotalBytes == 0 {
+		return nil
+	}
+	needed := uint64(requiredBytes) + minFreeDiskReserveBytes
+	if usage.FreeBytes < needed {
+		return fmt.Errorf("insufficient disk space on staging partition: need %.0f MB (incl. 256 MB reserve), only %.0f MB free",
+			float64(needed)/(1024*1024), float64(usage.FreeBytes)/(1024*1024))
+	}
+	return nil
 }
 
 // ReorganizeBooks refreshes series metadata from Audiobookshelf (respecting manual series overrides)

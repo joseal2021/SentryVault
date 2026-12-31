@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,7 +17,8 @@ import (
 // on XFS/Btrfs `/data` partitions so SentryVault can upload footage and serve the 4-camera
 // Web Video Player while the Tesla continues recording uninterrupted on LUN 0.
 type SnapshotManager struct {
-	mu           sync.Mutex
+	refreshMu    sync.Mutex   // serializes RefreshSnapshot / Release / CleanupStale
+	rwMu         sync.RWMutex // protects active readers of the mounted snapshot
 	snapDir      string
 	mountPoint   string
 	filesystem   string
@@ -39,16 +41,63 @@ func NewSnapshotManager(dataDir, mountPoint, filesystem string) *SnapshotManager
 
 // SetMockViewerRoot allows the 4-camera Web Viewer to browse mock media on Windows.
 func (s *SnapshotManager) SetMockViewerRoot(dir string) {
-	s.mu.Lock()
+	s.rwMu.Lock()
 	s.viewerDir = dir
-	s.mu.Unlock()
+	s.rwMu.Unlock()
 }
 
 // ViewerRoot returns the currently readable TeslaCam mount root for the Web Video Player.
 func (s *SnapshotManager) ViewerRoot() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.rwMu.RLock()
+	defer s.rwMu.RUnlock()
 	return s.viewerDir
+}
+
+// Hold returns the currently readable snapshot root along with a release function that
+// prevents RefreshSnapshot/Release from unmounting the snapshot while the caller reads it.
+func (s *SnapshotManager) Hold() (string, func()) {
+	s.rwMu.RLock()
+	if s.viewerDir == "" {
+		s.rwMu.RUnlock()
+		return "", func() {}
+	}
+	return s.viewerDir, s.rwMu.RUnlock
+}
+
+// CleanupStale unmounts any leftover snapshot mount and removes orphaned snap-*.img
+// files from previous sudden power-offs so XFS reflink blocks can be reclaimed.
+func (s *SnapshotManager) CleanupStale(ctx context.Context) {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	s.rwMu.Lock()
+	defer s.rwMu.Unlock()
+
+	s.releaseLocked(ctx)
+	_ = NewLinuxMounter("", s.mountPoint, s.filesystem).Unmount(ctx)
+
+	entries, err := os.ReadDir(s.snapDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, "snap-") && !strings.HasPrefix(name, ".sv-reflink-") {
+			continue
+		}
+		full := filepath.Join(s.snapDir, name)
+		if strings.HasSuffix(name, ".img") {
+			for _, dev := range findLoopDevicesForImage(ctx, full) {
+				_ = exec.CommandContext(ctx, "losetup", "-d", dev).Run()
+			}
+		}
+		_ = os.Remove(full)
+	}
 }
 
 // SupportsReflink probes whether srcImage and snapDir sit on a CoW reflink filesystem (XFS/Btrfs).
@@ -56,13 +105,13 @@ func (s *SnapshotManager) SupportsReflink(ctx context.Context, srcImage string) 
 	if runtime.GOOS != "linux" {
 		return false
 	}
-	s.mu.Lock()
+	s.rwMu.RLock()
 	if s.reflinkReady != nil {
 		res := *s.reflinkReady
-		s.mu.Unlock()
+		s.rwMu.RUnlock()
 		return res
 	}
-	s.mu.Unlock()
+	s.rwMu.RUnlock()
 
 	if err := os.MkdirAll(s.snapDir, 0o755); err != nil {
 		return false
@@ -74,25 +123,27 @@ func (s *SnapshotManager) SupportsReflink(ctx context.Context, srcImage string) 
 	defer os.Remove(probeDst)
 
 	ok := exec.CommandContext(ctx, "cp", "--reflink=always", probeSrc, probeDst).Run() == nil
-	s.mu.Lock()
+	s.rwMu.Lock()
 	s.reflinkReady = &ok
-	s.mu.Unlock()
+	s.rwMu.Unlock()
 	return ok
 }
 
 // RefreshSnapshot creates a fresh instant CoW snapshot of srcImage WITHOUT detaching
-// the USB gadget from Tesla, runs `fsck -p` on the snapshot copy, mounts it read-only,
-// and cleans up the previous snapshot.
+// the USB gadget from Tesla, mounts it read-only, and cleans up the previous snapshot.
 func (s *SnapshotManager) RefreshSnapshot(ctx context.Context, srcImage string) (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", errors.New("reflink snapshots require Linux XFS/Btrfs")
 	}
 
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+
 	// Wait briefly until Tesla finishes any active 60s write burst for a clean FAT state
 	WaitForGadgetIdle(ctx, 25*time.Second)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.rwMu.Lock()
+	defer s.rwMu.Unlock()
 
 	if err := os.MkdirAll(s.snapDir, 0o755); err != nil {
 		return "", err
@@ -101,7 +152,8 @@ func (s *SnapshotManager) RefreshSnapshot(ctx context.Context, srcImage string) 
 	// Release previous mounted snapshot cleanly before mounting the new one at mountPoint
 	s.releaseLocked(ctx)
 
-	snapPath := filepath.Join(s.snapDir, fmt.Sprintf("snap-%s.img", time.Now().UTC().Format("20060102-150405")))
+	now := time.Now().UTC()
+	snapPath := filepath.Join(s.snapDir, fmt.Sprintf("snap-%s-%d.img", now.Format("20060102-150405"), now.Nanosecond()))
 	out, err := exec.CommandContext(ctx, "cp", "--reflink=always", srcImage, snapPath).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("reflink snapshot failed: %w (%s)", err, string(out))
@@ -122,8 +174,10 @@ func (s *SnapshotManager) RefreshSnapshot(ctx context.Context, srcImage string) 
 
 // Release unmounts and deletes the active temporary CoW snapshot.
 func (s *SnapshotManager) Release(ctx context.Context) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	s.rwMu.Lock()
+	defer s.rwMu.Unlock()
 	s.releaseLocked(ctx)
 }
 

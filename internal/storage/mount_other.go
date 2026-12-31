@@ -34,6 +34,8 @@ func (m *LinuxMounter) DiskUsage(path string) (UsageStats, error) {
 	return GetDiskUsage(path)
 }
 
+func findLoopDevicesForImage(_ context.Context, _ string) []string { return nil }
+
 // GetDiskUsage provides an approximate directory usage calculation on non-Linux dev hosts.
 func GetDiskUsage(path string) (UsageStats, error) {
 	var used uint64

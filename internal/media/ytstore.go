@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -403,6 +404,52 @@ func (s *YTPlaylistStore) SetTrackState(playlistID, videoID string, status Track
 		}
 	}
 	return nil
+}
+
+// IsFileDownloading reports whether relPath belongs to a track currently being downloaded.
+func (s *YTPlaylistStore) IsFileDownloading(relPath string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	norm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relPath))), "./")
+	for _, pl := range s.data.Playlists {
+		for _, tr := range pl.Tracks {
+			if tr.Status != TrackDownloading || strings.TrimSpace(tr.FileRelPath) == "" {
+				continue
+			}
+			trNorm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(tr.FileRelPath))), "./")
+			if trNorm == norm {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// MarkFlushedAsSynced flips TrackReady tracks to TrackSynced only if their staged file was flushed.
+func (s *YTPlaylistStore) MarkFlushedAsSynced(flushed map[string]bool) {
+	if len(flushed) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := false
+	for pi := range s.data.Playlists {
+		for ti := range s.data.Playlists[pi].Tracks {
+			tr := &s.data.Playlists[pi].Tracks[ti]
+			if tr.Status != TrackReady || strings.TrimSpace(tr.FileRelPath) == "" {
+				continue
+			}
+			trNorm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(tr.FileRelPath))), "./")
+			if flushed[trNorm] {
+				tr.Status = TrackSynced
+				changed = true
+			}
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
 }
 
 // MarkAllReadyAsSynced flips downloaded ("ready") tracks to "synced" once staging has been flushed to music.img.

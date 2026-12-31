@@ -35,6 +35,9 @@ func NewLinuxMonitor(iface string) *LinuxMonitor {
 }
 
 func (m *LinuxMonitor) Status(ctx context.Context, homeSSIDs []string) Status {
+	if isInterfaceInAPMode(ctx, m.iface) {
+		return Status{Connected: false, IsHome: false}
+	}
 	ssid := detectSSID(ctx, m.iface)
 	ip := detectInterfaceIP(m.iface)
 	connected := ssid != "" && ip != ""
@@ -45,6 +48,25 @@ func (m *LinuxMonitor) Status(ctx context.Context, homeSSIDs []string) Status {
 		SignalPct: readSignalPercent(m.iface),
 		IsHome:    connected && matchesHomeSSID(ssid, homeSSIDs),
 	}
+}
+
+func isInterfaceInAPMode(ctx context.Context, iface string) bool {
+	if out, err := exec.CommandContext(ctx, "iw", "dev", iface, "info").Output(); err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "type AP") {
+				return true
+			}
+		}
+	}
+	if out, err := exec.CommandContext(ctx, "nmcli", "-t", "-f", "NAME,DEVICE", "con", "show", "--active").Output(); err == nil {
+		want := "sentryvault-ap:" + iface
+		for _, line := range strings.Split(string(out), "\n") {
+			if strings.TrimSpace(line) == want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func detectSSID(ctx context.Context, iface string) string {
@@ -68,7 +90,7 @@ func detectSSID(ctx context.Context, iface string) string {
 func detectInterfaceIP(ifaceName string) string {
 	iface, err := net.InterfaceByName(ifaceName)
 	if err != nil {
-		return firstNonLoopbackIP()
+		return ""
 	}
 	addrs, err := iface.Addrs()
 	if err != nil {
@@ -84,28 +106,6 @@ func detectInterfaceIP(ifaceName string) string {
 		}
 		if ip != nil && ip.To4() != nil && !ip.IsLoopback() {
 			return ip.String()
-		}
-	}
-	return ""
-}
-
-func firstNonLoopbackIP() string {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return ""
-	}
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.To4() != nil {
-				return ipNet.IP.String()
-			}
 		}
 	}
 	return ""
@@ -140,12 +140,16 @@ func readSignalPercent(iface string) int {
 }
 
 func matchesHomeSSID(ssid string, homeSSIDs []string) bool {
+	trimmed := strings.TrimSpace(ssid)
+	if trimmed == "" || strings.EqualFold(trimmed, "SentryVault-Setup") {
+		return false
+	}
 	// If no home SSIDs are explicitly configured, treat any connected Wi-Fi as home.
 	if len(homeSSIDs) == 0 {
-		return ssid != ""
+		return true
 	}
 	for _, allowed := range homeSSIDs {
-		if strings.EqualFold(strings.TrimSpace(allowed), strings.TrimSpace(ssid)) {
+		if strings.EqualFold(strings.TrimSpace(allowed), trimmed) {
 			return true
 		}
 	}

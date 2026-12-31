@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -373,6 +374,81 @@ func (s *ABSStore) SetBookState(itemID string, status ABSBookStatus, folderRel, 
 		}
 	}
 	return nil
+}
+
+func (s *ABSStore) SetBookFolder(itemID, folderRel string) {
+	if folderRel == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Books {
+		if s.data.Books[i].ItemID == itemID {
+			s.data.Books[i].FolderRel = folderRel
+			_ = s.saveLocked()
+			return
+		}
+	}
+}
+
+// IsFolderDownloading reports whether relPath lies inside a book folder currently being downloaded.
+func (s *ABSStore) IsFolderDownloading(relPath string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	norm := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(relPath))), "./")
+	for _, b := range s.data.Books {
+		if b.Status != ABSDownloading || strings.TrimSpace(b.FolderRel) == "" {
+			continue
+		}
+		folder := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(filepath.FromSlash(b.FolderRel))), "/")
+		if norm == folder || strings.HasPrefix(norm, folder+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkFlushedFoldersSynced marks ABSReady books as ABSSynced only when their staging folder
+// has no remaining non-temp files left to flush.
+func (s *ABSStore) MarkFlushedFoldersSynced(stagingDir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	changed := false
+	for i := range s.data.Books {
+		b := &s.data.Books[i]
+		if b.Status != ABSReady || strings.TrimSpace(b.FolderRel) == "" {
+			continue
+		}
+		bookDir := filepath.Join(stagingDir, filepath.FromSlash(b.FolderRel))
+		if dirHasVisibleFiles(bookDir) {
+			continue
+		}
+		b.Status = ABSSynced
+		changed = true
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
+}
+
+func dirHasVisibleFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			if dirHasVisibleFiles(filepath.Join(dir, e.Name())) {
+				return true
+			}
+			continue
+		}
+		if !isStagingTempOrPartial(e.Name()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ABSStore) MarkAllReadyAsSynced() {

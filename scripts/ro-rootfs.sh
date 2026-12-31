@@ -47,6 +47,16 @@ case "${ACTION}" in
       echo "Mount a dedicated SD partition on /data in /etc/fstab first, then re-run."
       exit 1
     fi
+    # Ensure NetworkManager Wi-Fi profiles persist on /data under Read-Only RootFS
+    mkdir -p /data/config/nm-connections
+    chmod 700 /data/config/nm-connections
+    if [[ -d /etc/NetworkManager/system-connections ]]; then
+      cp -an /etc/NetworkManager/system-connections/. /data/config/nm-connections/ 2>/dev/null || true
+    fi
+    if ! grep -q "/data/config/nm-connections" /etc/fstab; then
+      echo "/data/config/nm-connections /etc/NetworkManager/system-connections none bind,x-systemd.requires-mounts-for=/data 0 0" >> /etc/fstab
+      mount /etc/NetworkManager/system-connections || true
+    fi
     echo "Enabling OverlayFS read-only root filesystem..."
     raspi-config nonint do_overlayfs 0
     echo "Enabled! Reboot to activate: sudo reboot"

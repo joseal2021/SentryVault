@@ -32,35 +32,43 @@ func buildGoogleMapsURL(lat, lon string) string {
 	return fmt.Sprintf("https://maps.google.com/?q=%s,%s", lat, lon)
 }
 
-func (s *Server) resolveViewerEventDir(rawKey string) (string, string, error) {
+func (s *Server) resolveViewerEventDir(rawKey string) (string, string, func(), error) {
 	sm := s.engine.Snapshots()
-	if sm == nil || sm.ViewerRoot() == "" {
-		return "", "", fmt.Errorf("no active snapshot mounted")
+	if sm == nil {
+		return "", "", func() {}, fmt.Errorf("no active snapshot mounted")
+	}
+	root, release := sm.Hold()
+	if root == "" {
+		return "", "", func() {}, fmt.Errorf("no active snapshot mounted")
 	}
 	key := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rawKey)))
 	if key == "" || key == "." || strings.HasPrefix(key, "..") || filepath.IsAbs(key) {
-		return "", "", fmt.Errorf("invalid event key")
+		release()
+		return "", "", func() {}, fmt.Errorf("invalid event key")
 	}
-	base := filepath.Join(sm.ViewerRoot(), "TeslaCam")
+	base := filepath.Join(root, "TeslaCam")
 	eventDir := filepath.Join(base, key)
 	relCheck, err := filepath.Rel(base, eventDir)
 	if err != nil || strings.HasPrefix(relCheck, "..") {
-		return "", "", fmt.Errorf("forbidden path")
+		release()
+		return "", "", func() {}, fmt.Errorf("forbidden path")
 	}
 	st, err := os.Stat(eventDir)
 	if err != nil || !st.IsDir() {
-		return "", "", fmt.Errorf("event not found")
+		release()
+		return "", "", func() {}, fmt.Errorf("event not found")
 	}
-	return eventDir, filepath.Base(eventDir), nil
+	return eventDir, filepath.Base(eventDir), release, nil
 }
 
 // handleViewerThumb serves Tesla's thumb.png preview image for a Sentry/Saved event.
 func (s *Server) handleViewerThumb(w http.ResponseWriter, r *http.Request) {
-	eventDir, _, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
+	eventDir, _, release, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	defer release()
 	thumbPath := filepath.Join(eventDir, "thumb.png")
 	f, err := os.Open(thumbPath)
 	if err != nil {
@@ -83,11 +91,12 @@ func (s *Server) handleViewerThumb(w http.ResponseWriter, r *http.Request) {
 //   - mode=grid  : ffmpeg 2x2 composite MP4 (Front / Rear / Left / Right) ready to text/share
 //   - mode=angle : single camera angle MP4 (ctts-patched for mobile/browser playback)
 func (s *Server) handleViewerExport(w http.ResponseWriter, r *http.Request) {
-	eventDir, eventName, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
+	eventDir, eventName, release, err := s.resolveViewerEventDir(r.URL.Query().Get("key"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	defer release()
 	groups, err := storage.ListEventCameraGroups(eventDir)
 	if err != nil || len(groups) == 0 {
 		writeError(w, http.StatusNotFound, "no playable camera segments in this event")
@@ -196,6 +205,11 @@ func (s *Server) exportSingleAngle(w http.ResponseWriter, r *http.Request, fullP
 }
 
 func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir string, seg storage.CameraGroup) {
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	cfg := s.store.Get()
 	ffmpegBin := strings.TrimSpace(cfg.Media.FFmpegBinary)
 	if ffmpegBin == "" {
@@ -206,7 +220,15 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 		return
 	}
 
-	tmpDir, err := os.MkdirTemp("", "sentryvault-grid-*")
+	select {
+	case s.exportSem <- struct{}{}:
+		defer func() { <-s.exportSem }()
+	default:
+		writeError(w, http.StatusTooManyRequests, "another video export is already running — please wait a moment and retry")
+		return
+	}
+
+	tmpDir, err := os.MkdirTemp(s.tempDir(), "sentryvault-grid-*")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -267,6 +289,7 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 		"-shortest",
 		"-c:v", "libx264",
 		"-preset", "ultrafast",
+		"-threads", "2",
 		"-crf", "26",
 		"-pix_fmt", "yuv420p",
 		"-movflags", "+faststart",

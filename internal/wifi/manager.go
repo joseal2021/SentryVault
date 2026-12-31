@@ -156,10 +156,22 @@ func (m *Manager) EnsureBootConnectivity(ctx context.Context) {
 		waitSec = 0
 	}
 
+	hotspotSSID := cfg.WiFi.HotspotSSID
+	if hotspotSSID == "" {
+		hotspotSSID = "SentryVault-Setup"
+	}
+	hotspotIP := cfg.WiFi.HotspotIP
+	if hotspotIP == "" {
+		hotspotIP = "192.168.4.1"
+	}
+
 	deadline := time.Now().Add(time.Duration(waitSec) * time.Second)
 	for {
 		st := m.monitor.Status(ctx, cfg.WiFi.HomeSSIDs)
-		if st.Connected && st.SSID != "" {
+		if st.Connected && st.SSID != "" &&
+			!m.IsHotspotActive() &&
+			!strings.EqualFold(strings.TrimSpace(st.SSID), hotspotSSID) &&
+			st.IP != hotspotIP {
 			m.logInfo("Connected to pre-configured Wi-Fi %q (%s) — marking provisioned", st.SSID, st.IP)
 			cfg.WiFi.Provisioned = true
 			if !containsFold(cfg.WiFi.HomeSSIDs, st.SSID) {

@@ -359,7 +359,7 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 		// Also save a folder cover.jpg for the playlist if one doesn't exist yet
 		folderCover := filepath.Join(destDir, "cover.jpg")
 		if _, err := os.Stat(folderCover); errors.Is(err, os.ErrNotExist) {
-			_, _ = copyFile(coverPath, folderCover)
+			_, _ = copyFileAtomic(coverPath, folderCover)
 		}
 	}
 

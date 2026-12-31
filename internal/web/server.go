@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -36,6 +37,7 @@ type Server struct {
 	absGrabber *media.ABSAutoGrabber
 	updater    *updater.Updater
 	sessions   *sessionManager
+	exportSem  chan struct{}
 	mux        *http.ServeMux
 	randOnce   sync.Once
 	randChunk  []byte
@@ -43,12 +45,13 @@ type Server struct {
 
 func NewServer(store *config.Store, ledger *state.Ledger, engine *syncer.Engine, logger *logging.RingLogger) *Server {
 	s := &Server{
-		store:    store,
-		ledger:   ledger,
-		engine:   engine,
-		logger:   logger,
-		sessions: newSessionManager(),
-		mux:      http.NewServeMux(),
+		store:     store,
+		ledger:    ledger,
+		engine:    engine,
+		logger:    logger,
+		sessions:  newSessionManager(),
+		exportSem: make(chan struct{}, 1),
+		mux:       http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -70,6 +73,16 @@ func (s *Server) SetUpdater(u *updater.Updater) {
 	s.updater = u
 }
 
+func (s *Server) tempDir() string {
+	dataDir := s.store.Get().Device.DataDir
+	if dataDir == "" {
+		dataDir = "/data"
+	}
+	dir := filepath.Join(dataDir, "tmp")
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}
+
 // Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active
 // and optional session authentication when Dashboard Password/PIN is enabled.
 func (s *Server) Handler() http.Handler {
@@ -79,7 +92,11 @@ func (s *Server) Handler() http.Handler {
 			allowed := p == "/setup" ||
 				strings.HasPrefix(p, "/api/wifi/") ||
 				p == "/api/status" ||
-				p == "/api/logs"
+				p == "/api/logs" ||
+				p == "/icon.png" ||
+				p == "/apple-touch-icon.png" ||
+				p == "/apple-touch-icon-precomposed.png" ||
+				p == "/favicon.ico"
 			if !allowed {
 				ip := s.store.Get().WiFi.HotspotIP
 				if ip == "" {
@@ -322,36 +339,53 @@ func (s *Server) handleListStagedMedia(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
-	// Stream multipart form with 32 MiB memory buffer so large audiobooks don't exhaust Pi Zero 2 W RAM
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
+	// Stream multipart parts directly into StagingDir (zero /tmp RAM buffering on Pi Zero 2 W)
+	mr, err := r.MultipartReader()
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid multipart upload: "+err.Error())
-		return
-	}
-	category := r.FormValue("category")
-	subfolder := r.FormValue("subfolder")
-	headers := r.MultipartForm.File["files"]
-	if len(headers) == 0 {
-		writeError(w, http.StatusBadRequest, "no files provided")
 		return
 	}
 
 	cfg := s.store.Get()
+	var category, subfolder string
 	var uploaded []string
 	var totalBytes int64
-	for _, fh := range headers {
-		f, err := fh.Open()
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+
+	for {
+		part, pErr := mr.NextPart()
+		if pErr == io.EOF {
+			break
+		}
+		if pErr != nil {
+			writeError(w, http.StatusBadRequest, "multipart read error: "+pErr.Error())
 			return
 		}
-		rel, n, saveErr := media.SaveStagedUpload(cfg.Media.StagingDir, category, subfolder, fh.Filename, f)
-		_ = f.Close()
+		if part.FileName() == "" {
+			valBytes, _ := io.ReadAll(io.LimitReader(part, 1024))
+			_ = part.Close()
+			switch part.FormName() {
+			case "category":
+				category = strings.TrimSpace(string(valBytes))
+			case "subfolder":
+				subfolder = strings.TrimSpace(string(valBytes))
+			}
+			continue
+		}
+
+		fname := part.FileName()
+		rel, n, saveErr := media.SaveStagedUpload(cfg.Media.StagingDir, category, subfolder, fname, part)
+		_ = part.Close()
 		if saveErr != nil {
-			writeError(w, http.StatusBadRequest, fh.Filename+": "+saveErr.Error())
+			writeError(w, http.StatusBadRequest, fname+": "+saveErr.Error())
 			return
 		}
 		uploaded = append(uploaded, rel)
 		totalBytes += n
+	}
+
+	if len(uploaded) == 0 {
+		writeError(w, http.StatusBadRequest, "no files provided")
+		return
 	}
 
 	s.logger.Info("media", "Queued %d uploaded file(s) (%.1f MB) in staging", len(uploaded), float64(totalBytes)/(1024*1024))
@@ -526,7 +560,7 @@ type viewerEventDTO struct {
 
 func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 	sm := s.engine.Snapshots()
-	if sm == nil || sm.ViewerRoot() == "" {
+	if sm == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"available": false,
 			"reason":    "No active snapshot mounted yet. Click Refresh Live Snapshot (requires XFS /data partition) or run in mock mode.",
@@ -534,8 +568,18 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 		})
 		return
 	}
+	root, release := sm.Hold()
+	if root == "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"available": false,
+			"reason":    "No active snapshot mounted yet. Click Refresh Live Snapshot (requires XFS /data partition) or run in mock mode.",
+			"events":    []viewerEventDTO{},
+		})
+		return
+	}
+	defer release()
 
-	events, err := storage.ScanTeslaCam(sm.ViewerRoot(), []string{"SentryClips", "SavedClips"})
+	events, err := storage.ScanTeslaCam(root, []string{"SentryClips", "SavedClips"})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -593,10 +637,16 @@ func (s *Server) handleViewerRefresh(w http.ResponseWriter, r *http.Request) {
 // so Chromium/Edge/Safari play Tesla clips smoothly with full HTTP Range seeking.
 func (s *Server) handleViewerVideo(w http.ResponseWriter, r *http.Request) {
 	sm := s.engine.Snapshots()
-	if sm == nil || sm.ViewerRoot() == "" {
+	if sm == nil {
 		http.Error(w, "no active snapshot", http.StatusNotFound)
 		return
 	}
+	root, release := sm.Hold()
+	if root == "" {
+		http.Error(w, "no active snapshot", http.StatusNotFound)
+		return
+	}
+	defer release()
 
 	key := filepath.Clean(filepath.FromSlash(r.URL.Query().Get("key")))
 	file := filepath.Base(r.URL.Query().Get("file"))
@@ -605,7 +655,7 @@ func (s *Server) handleViewerVideo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	base := filepath.Join(sm.ViewerRoot(), "TeslaCam")
+	base := filepath.Join(root, "TeslaCam")
 	fullPath := filepath.Join(base, key, file)
 	relCheck, err := filepath.Rel(base, fullPath)
 	if err != nil || strings.HasPrefix(relCheck, "..") {
@@ -1094,8 +1144,14 @@ func (s *Server) handleABSRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	if rel != "" {
 		clean := filepath.Clean(filepath.FromSlash(rel))
-		if !strings.HasPrefix(clean, "..") && !filepath.IsAbs(clean) {
-			_ = os.RemoveAll(filepath.Join(s.store.Get().Media.StagingDir, clean))
+		if clean != "" && clean != "." && clean != ".." && !strings.HasPrefix(clean, ".."+string(filepath.Separator)) && !filepath.IsAbs(clean) {
+			stagingAbs, err1 := filepath.Abs(s.store.Get().Media.StagingDir)
+			targetAbs, err2 := filepath.Abs(filepath.Join(stagingAbs, clean))
+			if err1 == nil && err2 == nil {
+				if relCheck, err := filepath.Rel(stagingAbs, targetAbs); err == nil && relCheck != "." && !strings.HasPrefix(relCheck, "..") {
+					_ = os.RemoveAll(targetAbs)
+				}
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"removed": id})
