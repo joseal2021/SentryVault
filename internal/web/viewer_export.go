@@ -82,7 +82,8 @@ func (s *Server) handleViewerThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, "thumb.png", info.ModTime(), f)
 }
 

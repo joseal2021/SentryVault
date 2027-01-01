@@ -100,15 +100,33 @@ func readProcWriteBytes(ioPath string) (int64, bool) {
 	return ParseProcIOWriteBytes(string(raw))
 }
 
+// ParseProcIOWriteBytes extracts the highest monotonic write counter from /proc/<pid>/io,
+// considering both `write_bytes` (block-layer flushes) and `wchar` (immediate VFS writes).
+// Using max(write_bytes, wchar) detects active Tesla dashcam writes immediately even while
+// dirty pages are still buffered in the kernel page cache.
 func ParseProcIOWriteBytes(raw string) (int64, bool) {
+	var writeBytes, wchar int64
+	var found bool
 	for _, line := range strings.Split(raw, "\n") {
 		if strings.HasPrefix(line, "write_bytes:") {
 			val := strings.TrimSpace(strings.TrimPrefix(line, "write_bytes:"))
-			n, err := strconv.ParseInt(val, 10, 64)
-			if err == nil {
-				return n, true
+			if n, err := strconv.ParseInt(val, 10, 64); err == nil {
+				writeBytes = n
+				found = true
+			}
+		} else if strings.HasPrefix(line, "wchar:") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "wchar:"))
+			if n, err := strconv.ParseInt(val, 10, 64); err == nil {
+				wchar = n
+				found = true
 			}
 		}
 	}
-	return 0, false
+	if !found {
+		return 0, false
+	}
+	if wchar > writeBytes {
+		return wchar, true
+	}
+	return writeBytes, true
 }

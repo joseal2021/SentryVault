@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"sentryvault/internal/config"
 	"sentryvault/internal/logging"
@@ -49,9 +52,85 @@ type Syncer struct {
 	absStore    *ABSStore
 }
 
+const (
+	defaultDownloadStallTimeout = 90 * time.Second
+	defaultAPIRequestTimeout    = 30 * time.Second
+)
+
+// NewStreamingHTTPClient returns an HTTP client with bounded dial/TLS/header timeouts
+// but NO total transfer deadline, so large audiobooks (500 MB - 2 GB) never time out
+// mid-download on slow garage Wi-Fi while stalled transfers are caught by stall detection.
+func NewStreamingHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 0,
+		Transport: &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   30 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ResponseHeaderTimeout: 60 * time.Second,
+			IdleConnTimeout:       90 * time.Second,
+		},
+	}
+}
+
+func copyWithStallTimeout(ctx context.Context, dst io.Writer, src io.ReadCloser, stallTimeout time.Duration) (int64, error) {
+	if stallTimeout <= 0 {
+		stallTimeout = defaultDownloadStallTimeout
+	}
+	var stalled atomic.Bool
+	timer := time.AfterFunc(stallTimeout, func() {
+		stalled.Store(true)
+		_ = src.Close()
+	})
+	defer timer.Stop()
+
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = src.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+
+	buf := make([]byte, 32*1024)
+	var written int64
+	for {
+		nr, rErr := src.Read(buf)
+		if nr > 0 {
+			timer.Reset(stallTimeout)
+			nw, wErr := dst.Write(buf[:nr])
+			if nw > 0 {
+				written += int64(nw)
+			}
+			if wErr != nil {
+				return written, wErr
+			}
+			if nr != nw {
+				return written, io.ErrShortWrite
+			}
+		}
+		if rErr != nil {
+			if errors.Is(rErr, io.EOF) {
+				return written, nil
+			}
+			if stalled.Load() {
+				return written, fmt.Errorf("download stalled (no data received for %s)", stallTimeout)
+			}
+			if ctx.Err() != nil {
+				return written, ctx.Err()
+			}
+			return written, rErr
+		}
+	}
+}
+
 func NewSyncer(client *http.Client, logger *logging.RingLogger) *Syncer {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = NewStreamingHTTPClient()
 	}
 	return &Syncer{
 		client: client,
@@ -381,7 +460,7 @@ func (s *Syncer) downloadToFile(ctx context.Context, req *http.Request, dstPath 
 		}
 	}()
 
-	n, err := io.Copy(tmp, resp.Body)
+	n, err := copyWithStallTimeout(ctx, tmp, resp.Body, defaultDownloadStallTimeout)
 	if err != nil {
 		_ = tmp.Close()
 		return 0, err
@@ -440,15 +519,18 @@ func copyFileAtomic(src, dst string) (int64, error) {
 
 var invalidFATChars = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]+`)
 
-// sanitizeSegment produces a FAT32/exFAT-safe folder segment.
+// sanitizeSegment produces a FAT32/exFAT-safe folder segment, truncating cleanly on
+// UTF-8 rune boundaries so multi-byte titles (accented/CJK/Indic/emoji) are never corrupted.
 func sanitizeSegment(s string) string {
 	s = strings.TrimSpace(invalidFATChars.ReplaceAllString(s, "_"))
 	s = strings.Trim(s, ". ")
 	if s == "" || s == "." || s == ".." {
 		return ""
 	}
-	if len(s) > 100 {
-		s = strings.TrimSpace(s[:100])
+	if utf8.RuneCountInString(s) > 100 {
+		runes := []rune(s)
+		s = strings.TrimSpace(string(runes[:100]))
+		s = strings.Trim(s, ". ")
 	}
 	return s
 }

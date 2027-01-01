@@ -87,6 +87,10 @@ type Engine struct {
 	lastSyncAt     *time.Time
 	lastError      string
 	homeSince      time.Time
+
+	telemetryMu     sync.Mutex
+	cachedTelemetry system.Telemetry
+	telemetryAt     time.Time
 }
 
 func NewEngine(
@@ -380,11 +384,34 @@ func (e *Engine) TestNotification(ctx context.Context, ch config.NotificationCha
 	})
 }
 
+const telemetryCacheTTL = 5 * time.Second
+
+func (e *Engine) readTelemetryCached(mockMode bool) system.Telemetry {
+	e.telemetryMu.Lock()
+	defer e.telemetryMu.Unlock()
+	if !e.telemetryAt.IsZero() && time.Since(e.telemetryAt) < telemetryCacheTTL {
+		return e.cachedTelemetry
+	}
+	tel := system.ReadTelemetry(mockMode)
+	e.cachedTelemetry = tel
+	e.telemetryAt = time.Now()
+	return tel
+}
+
 func (e *Engine) Snapshot() StatusSnapshot {
 	cfg := e.store.Get()
-	e.mu.RLock()
-	defer e.mu.RUnlock()
 
+	// Copy engine state under lock only; perform all filesystem/proc/vcgencmd calls unlocked
+	e.mu.RLock()
+	phase := e.phase
+	paused := e.paused
+	wifiSt := e.wifiStatus
+	imgUsage := e.imageUsage
+	medUsage := e.mediaUsage
+	dataUsage := e.dataUsage
+	lastErr := e.lastError
+	mediaMounter := e.mediaMounter
+	snapshots := e.snapshots
 	var prog *uploader.Progress
 	if e.activeProgress != nil {
 		cp := *e.activeProgress
@@ -395,6 +422,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 		t := *e.lastSyncAt
 		lastSync = &t
 	}
+	e.mu.RUnlock()
 
 	stagedCount := 0
 	if cfg.Media.StagingDir != "" {
@@ -402,30 +430,29 @@ func (e *Engine) Snapshot() StatusSnapshot {
 			stagedCount = len(staged)
 		}
 	}
-	mediaMounted := e.mediaMounter != nil && e.mediaMounter.IsMounted()
-
-	snapMode := e.snapshots != nil && e.snapshots.ViewerRoot() != ""
+	mediaMounted := mediaMounter != nil && mediaMounter.IsMounted()
+	snapMode := snapshots != nil && snapshots.ViewerRoot() != ""
 
 	return StatusSnapshot{
 		DeviceName:       cfg.Device.Name,
 		MockMode:         cfg.Device.MockMode,
-		Phase:            e.phase,
-		Paused:           e.paused,
+		Phase:            phase,
+		Paused:           paused,
 		GadgetAttached:   e.gadget.IsAttached(),
 		ImageMounted:     e.mounter.IsMounted(),
 		MediaEnabled:     cfg.Media.Enabled,
 		MediaMounted:     mediaMounted,
 		StagedMediaCount: stagedCount,
 		SnapshotMode:     snapMode,
-		Telemetry:        system.ReadTelemetry(cfg.Device.MockMode),
+		Telemetry:        e.readTelemetryCached(cfg.Device.MockMode),
 		Health:           e.ledger.Health(),
-		WiFi:             e.wifiStatus,
-		ImageUsage:       e.imageUsage,
-		MediaUsage:       e.mediaUsage,
-		DataUsage:        e.dataUsage,
+		WiFi:             wifiSt,
+		ImageUsage:       imgUsage,
+		MediaUsage:       medUsage,
+		DataUsage:        dataUsage,
 		ActiveProgress:   prog,
 		LastSyncAt:       lastSync,
-		LastError:        e.lastError,
+		LastError:        lastErr,
 		UptimeSec:        int64(time.Since(e.startedAt).Seconds()),
 	}
 }
@@ -704,8 +731,9 @@ func (e *Engine) uploadFromMount(ctx context.Context, cfg config.Config, dests [
 	}
 	e.logger.Info("sync", "Discovered %d clip event(s) in %s", len(events), strings.Join(folders, ", "))
 
+	records := make([]state.EventRecord, 0, len(events))
 	for _, ev := range events {
-		_ = e.ledger.UpsertEvent(state.EventRecord{
+		records = append(records, state.EventRecord{
 			Key:        ev.Key,
 			FolderType: ev.FolderType,
 			FolderName: ev.FolderName,
@@ -720,7 +748,10 @@ func (e *Engine) uploadFromMount(ctx context.Context, cfg config.Config, dests [
 			TotalBytes: ev.TotalBytes,
 			HasThumb:   ev.ThumbPath != "",
 		})
+	}
+	_ = e.ledger.UpsertEvents(records)
 
+	for _, ev := range events {
 		var uploadedDestNames []string
 		for _, dest := range dests {
 			if !folderIncluded(ev.FolderType, dest.EffectiveFolders(cfg.Sync.DefaultFolders)) {

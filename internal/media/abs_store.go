@@ -151,20 +151,38 @@ func NewABSStore(path string) (*ABSStore, error) {
 	return s, nil
 }
 
+func cloneABSBook(b ABSQueuedBook) ABSQueuedBook {
+	if b.DownloadedAt != nil {
+		t := *b.DownloadedAt
+		b.DownloadedAt = &t
+	}
+	return b
+}
+
 func (s *ABSStore) GetConnection() ABSConnection {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.data.Connection
+	cp := s.data.Connection
+	if cp.SplitChapters != nil {
+		v := *cp.SplitChapters
+		cp.SplitChapters = &v
+	}
+	return cp
 }
 
 func (s *ABSStore) SaveConnection(next ABSConnection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if next.APIKey == config.RedactedSecret {
-		next.APIKey = s.data.Connection.APIKey
-	}
 	next.ServerURL = strings.TrimRight(strings.TrimSpace(next.ServerURL), "/")
+	prevURL := strings.TrimRight(strings.TrimSpace(s.data.Connection.ServerURL), "/")
+	if next.APIKey == config.RedactedSecret {
+		if strings.EqualFold(next.ServerURL, prevURL) {
+			next.APIKey = s.data.Connection.APIKey
+		} else {
+			next.APIKey = ""
+		}
+	}
 	s.data.Connection = next
 	return s.saveLocked()
 }
@@ -173,7 +191,9 @@ func (s *ABSStore) ListBooks() []ABSQueuedBook {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]ABSQueuedBook, len(s.data.Books))
-	copy(out, s.data.Books)
+	for i, b := range s.data.Books {
+		out[i] = cloneABSBook(b)
+	}
 	return out
 }
 
@@ -270,7 +290,7 @@ func (s *ABSStore) NextQueued() (ABSQueuedBook, bool) {
 
 	for _, b := range s.data.Books {
 		if b.Status == ABSQueued {
-			return b, true
+			return cloneABSBook(b), true
 		}
 	}
 	return ABSQueuedBook{}, false

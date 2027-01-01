@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"sentryvault/internal/config"
 	"sentryvault/internal/logging"
@@ -314,7 +316,109 @@ func TestBuildYtDlpArgs(t *testing.T) {
 		t.Fatalf("BuildYtDlpArgs failed: %v", err)
 	}
 	joined := strings.Join(args, " ")
-	if !strings.Contains(joined, "--extract-audio") || !strings.Contains(joined, "--download-archive /data/state/yt-1.txt") {
+	if !strings.Contains(joined, "--extract-audio") || !strings.Contains(joined, "--download-archive /data/state/yt-1.txt") || !strings.Contains(joined, "-- https://music.youtube.com/playlist?list=PL123") {
 		t.Fatalf("unexpected yt-dlp args: %s", joined)
+	}
+
+	// Reject flag injection, non-HTTP URLs, and invalid format/quality
+	badCases := []config.YtDlpSource{
+		{URL: "--exec=id"},
+		{URL: "file:///etc/passwd"},
+		{URL: "https://youtube.com/watch?v=1", AudioFormat: "mp3;rm"},
+		{URL: "https://youtube.com/watch?v=1", AudioQuality: "--exec"},
+	}
+	for _, bc := range badCases {
+		badSrc := src
+		badSrc.YtDlp = &bc
+		if _, err := BuildYtDlpArgs(badSrc, cfg, "/tmp/out", "/tmp/a.txt"); err == nil {
+			t.Fatalf("expected BuildYtDlpArgs to reject %+v", bc)
+		}
+	}
+}
+
+func TestABSStoreHostSwapClearsRedactedAPIKey(t *testing.T) {
+	st, err := NewABSStore(filepath.Join(t.TempDir(), "abs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveConnection(ABSConnection{ServerURL: "http://192.168.0.95:13378", APIKey: "secret-abs-token"}); err != nil {
+		t.Fatal(err)
+	}
+	// Same host preserves redacted key
+	if err := st.SaveConnection(ABSConnection{ServerURL: "http://192.168.0.95:13378/", APIKey: config.RedactedSecret}); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.GetConnection().APIKey; got != "secret-abs-token" {
+		t.Fatalf("expected APIKey preserved on same host, got %q", got)
+	}
+	// Swapped host clears redacted key
+	if err := st.SaveConnection(ABSConnection{ServerURL: "http://evil.attacker.com", APIKey: config.RedactedSecret}); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.GetConnection().APIKey; got != "" {
+		t.Fatalf("expected APIKey cleared when ServerURL changed, got %q", got)
+	}
+}
+
+func TestTier3StallTimeoutUTF8AndPercentEscape(t *testing.T) {
+	// 1. UTF-8 rune-safe truncation in sanitizeSegment
+	longIndic := strings.Repeat("ക", 120) // 3-byte UTF-8 rune x 120 = 360 bytes
+	san := sanitizeSegment(longIndic)
+	if !utf8.ValidString(san) {
+		t.Fatalf("sanitizeSegment produced invalid UTF-8: %x", san)
+	}
+	if utf8.RuneCountInString(san) != 100 {
+		t.Fatalf("expected 100 runes after truncation, got %d", utf8.RuneCountInString(san))
+	}
+
+	// 2. Percent signs in targetDir escaped for yt-dlp --output
+	cfg := config.DefaultConfig(t.TempDir())
+	args, err := BuildYtDlpArgs(config.MediaSource{
+		ID:   "yt-pct",
+		Name: "100% Hits",
+		Type: config.MediaYtDlp,
+		YtDlp: &config.YtDlpSource{
+			URL: "https://music.youtube.com/playlist?list=PLPCT",
+		},
+	}, cfg, "/mnt/teslamedia/Playlists/100% Hits", "/data/state/yt-pct.txt")
+	if err != nil {
+		t.Fatalf("BuildYtDlpArgs failed: %v", err)
+	}
+	foundEscaped := false
+	for _, a := range args {
+		if strings.Contains(a, "100%% Hits") {
+			foundEscaped = true
+		}
+	}
+	if !foundEscaped {
+		t.Fatalf("expected %% escaped as %%%% in yt-dlp output template, got %v", args)
+	}
+
+	// 3. copyWithStallTimeout aborts stalled stream but permits slow steady stream
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write([]byte("chunk1"))
+		// Stall forever without closing pw
+	}()
+	var dst strings.Builder
+	_, err = copyWithStallTimeout(context.Background(), &dst, pr, 80*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "stalled") {
+		t.Fatalf("expected stall error, got %v", err)
+	}
+	_ = pw.Close()
+
+	// Steady stream sending 4 chunks every 40ms (total 160ms > 90ms stallTimeout) must succeed
+	pr2, pw2 := io.Pipe()
+	go func() {
+		for i := 0; i < 4; i++ {
+			time.Sleep(40 * time.Millisecond)
+			_, _ = pw2.Write([]byte("ok"))
+		}
+		_ = pw2.Close()
+	}()
+	var dst2 strings.Builder
+	n, err := copyWithStallTimeout(context.Background(), &dst2, pr2, 90*time.Millisecond)
+	if err != nil || n != 8 || dst2.String() != "okokokok" {
+		t.Fatalf("expected steady slow stream to succeed, got n=%d out=%q err=%v", n, dst2.String(), err)
 	}
 }

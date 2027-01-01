@@ -64,3 +64,50 @@ func TestLedgerPersistenceAndDedup(t *testing.T) {
 		t.Fatalf("expected IsUploadedToAny false for any destination when event grew past receipt bytes")
 	}
 }
+
+func TestLedgerBatchUpsertDeepCopyAndPruning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.json")
+	ledger, err := NewLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Batch upsert
+	if err := ledger.UpsertEvents([]EventRecord{
+		{Key: "SentryClips/old-pruned", FolderType: "SentryClips", TotalBytes: 100},
+		{Key: "SentryClips/active-new", FolderType: "SentryClips", TotalBytes: 200},
+	}); err != nil {
+		t.Fatalf("UpsertEvents failed: %v", err)
+	}
+	if err := ledger.MarkPruned("SentryClips/old-pruned"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify ListEvents deep-copies PrunedAt so caller mutations cannot corrupt internal ledger
+	evs := ledger.ListEvents(10)
+	for i := range evs {
+		if evs[i].PrunedAt != nil {
+			*evs[i].PrunedAt = time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
+	}
+	evs2 := ledger.ListEvents(10)
+	for _, ev := range evs2 {
+		if ev.Key == "SentryClips/old-pruned" && (ev.PrunedAt == nil || ev.PrunedAt.Year() == 1999) {
+			t.Fatalf("expected PrunedAt deep-copied, got %v", ev.PrunedAt)
+		}
+	}
+
+	// Backdate pruned event > 180 days and verify RecordSyncRun prunes it while keeping active event
+	ledger.mu.Lock()
+	ancient := time.Now().UTC().Add(-200 * 24 * time.Hour)
+	ledger.data.Events["SentryClips/old-pruned"].PrunedAt = &ancient
+	ledger.mu.Unlock()
+
+	if err := ledger.RecordSyncRun(SyncRun{ID: "r1", Status: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	remaining := ledger.ListEvents(10)
+	if len(remaining) != 1 || remaining[0].Key != "SentryClips/active-new" {
+		t.Fatalf("expected ancient pruned event evicted, got %+v", remaining)
+	}
+}

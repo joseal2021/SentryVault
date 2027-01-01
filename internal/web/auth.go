@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,9 +21,92 @@ import (
 const (
 	sessionCookieName = "sentryvault_session"
 	sessionTTL        = 7 * 24 * time.Hour
+	maxSessions       = 100
 	pbkdf2Iterations  = 120000
 	pbkdf2KeyLen      = 32
 )
+
+type authAttemptState struct {
+	failures    int
+	lockedUntil time.Time
+	lastSeen    time.Time
+}
+
+type authRateLimiter struct {
+	mu      sync.Mutex
+	clients map[string]*authAttemptState
+}
+
+func newAuthRateLimiter() *authRateLimiter {
+	return &authRateLimiter{
+		clients: make(map[string]*authAttemptState),
+	}
+}
+
+func clientIPFromRequest(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	if r.RemoteAddr != "" {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return "unknown"
+}
+
+func (l *authRateLimiter) check(ip string) (bool, time.Duration) {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	st, ok := l.clients[ip]
+	if !ok {
+		return true, 0
+	}
+	if now.Before(st.lockedUntil) {
+		return false, st.lockedUntil.Sub(now)
+	}
+	return true, 0
+}
+
+func (l *authRateLimiter) recordFailure(ip string) {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if len(l.clients) >= 512 {
+		for k, v := range l.clients {
+			if now.Sub(v.lastSeen) > 30*time.Minute {
+				delete(l.clients, k)
+			}
+		}
+	}
+
+	st, ok := l.clients[ip]
+	if !ok {
+		st = &authAttemptState{}
+		l.clients[ip] = st
+	}
+	if !st.lastSeen.IsZero() && now.Sub(st.lastSeen) > 30*time.Minute {
+		st.failures = 0
+		st.lockedUntil = time.Time{}
+	}
+	st.failures++
+	st.lastSeen = now
+	switch {
+	case st.failures >= 11:
+		st.lockedUntil = now.Add(5 * time.Minute)
+	case st.failures >= 8:
+		st.lockedUntil = now.Add(60 * time.Second)
+	case st.failures >= 5:
+		st.lockedUntil = now.Add(30 * time.Second)
+	}
+}
+
+func (l *authRateLimiter) recordSuccess(ip string) {
+	l.mu.Lock()
+	delete(l.clients, ip)
+	l.mu.Unlock()
+}
 
 type sessionManager struct {
 	mu       sync.RWMutex
@@ -48,6 +132,20 @@ func (m *sessionManager) create() (string, error) {
 		if now.After(exp) {
 			delete(m.sessions, k)
 		}
+	}
+	for len(m.sessions) >= maxSessions {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, exp := range m.sessions {
+			if oldestKey == "" || exp.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = exp
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(m.sessions, oldestKey)
 	}
 	m.sessions[tok] = now.Add(sessionTTL)
 	return tok, nil
@@ -174,21 +272,34 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		Secure:   r.TLS != nil,
 		MaxAge:   int(sessionTTL.Seconds()),
 	})
 }
 
-func clearSessionCookie(w http.ResponseWriter) {
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r != nil && r.TLS != nil,
 		MaxAge:   -1,
 	})
+}
+
+func (s *Server) tryAcquirePBKDF2() (func(), bool) {
+	if s.pbkdf2Sem == nil {
+		return func() {}, true
+	}
+	select {
+	case s.pbkdf2Sem <- struct{}{}:
+		return func() { <-s.pbkdf2Sem }, true
+	default:
+		return nil, false
+	}
 }
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
@@ -203,6 +314,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"enabled": false, "authenticated": true})
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var body struct {
 		Password string `json:"password"`
 	}
@@ -210,11 +322,31 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid login request")
 		return
 	}
+
+	clientIP := clientIPFromRequest(r)
+	if allowed, retryAfter := s.authLimiter.check(clientIP); !allowed {
+		secs := int(retryAfter.Seconds()) + 1
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed login attempts — try again in %ds", secs))
+		return
+	}
+
+	release, ok := s.tryAcquirePBKDF2()
+	if !ok {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusTooManyRequests, "authentication busy — please try again in a moment")
+		return
+	}
+	defer release()
+
 	cfg := s.store.Get()
 	if !VerifyPassword(body.Password, cfg.Auth.PasswordHash) {
+		s.authLimiter.recordFailure(clientIP)
 		writeError(w, http.StatusUnauthorized, "incorrect password or PIN")
 		return
 	}
+	s.authLimiter.recordSuccess(clientIP)
+
 	tok, err := s.sessions.create()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create session")
@@ -231,11 +363,12 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		s.sessions.revoke(c.Value)
 	}
-	clearSessionCookie(w)
+	clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": s.isAuthEnabled(), "authenticated": false})
 }
 
 func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	var body struct {
 		Enabled         bool   `json:"enabled"`
 		CurrentPassword string `json:"current_password"`
@@ -248,9 +381,32 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 
 	cfg := s.store.Get()
 	currentlyEnabled := cfg.Auth.Enabled && cfg.Auth.PasswordHash != ""
-	if currentlyEnabled && !VerifyPassword(body.CurrentPassword, cfg.Auth.PasswordHash) {
-		writeError(w, http.StatusForbidden, "current password or PIN is incorrect")
+	clientIP := clientIPFromRequest(r)
+
+	if currentlyEnabled {
+		if allowed, retryAfter := s.authLimiter.check(clientIP); !allowed {
+			secs := int(retryAfter.Seconds()) + 1
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many failed attempts — try again in %ds", secs))
+			return
+		}
+	}
+
+	release, ok := s.tryAcquirePBKDF2()
+	if !ok {
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusTooManyRequests, "authentication busy — please try again in a moment")
 		return
+	}
+	defer release()
+
+	if currentlyEnabled {
+		if !VerifyPassword(body.CurrentPassword, cfg.Auth.PasswordHash) {
+			s.authLimiter.recordFailure(clientIP)
+			writeError(w, http.StatusForbidden, "current password or PIN is incorrect")
+			return
+		}
+		s.authLimiter.recordSuccess(clientIP)
 	}
 
 	if !body.Enabled {
@@ -261,7 +417,7 @@ func (s *Server) handleAuthPassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.sessions.clearAll()
-		clearSessionCookie(w)
+		clearSessionCookie(w, r)
 		if s.logger != nil {
 			s.logger.Info("web", "Dashboard password protection disabled")
 		}

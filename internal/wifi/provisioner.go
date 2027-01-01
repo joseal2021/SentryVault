@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -12,6 +14,54 @@ import (
 )
 
 const hotspotConnName = "sentryvault-ap"
+
+var validIfaceRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$`)
+
+// ValidateSSID checks IEEE 802.11 SSID constraints (1..32 bytes, no control characters).
+func ValidateSSID(ssid string) error {
+	if len(ssid) == 0 || len(ssid) > 32 {
+		return errors.New("Wi-Fi SSID must be between 1 and 32 bytes")
+	}
+	for i := 0; i < len(ssid); i++ {
+		if ssid[i] < 0x20 || ssid[i] == 0x7f {
+			return errors.New("Wi-Fi SSID must not contain control characters")
+		}
+	}
+	return nil
+}
+
+// ValidateIface checks that a Linux wireless interface name is safe to pass to nmcli.
+func ValidateIface(iface string) error {
+	if !validIfaceRe.MatchString(iface) {
+		return fmt.Errorf("invalid Wi-Fi interface name %q", iface)
+	}
+	return nil
+}
+
+// ValidateIPv4 checks that a hotspot gateway IP is a valid IPv4 address.
+func ValidateIPv4(ip string) error {
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil || parsed.To4() == nil {
+		return fmt.Errorf("invalid hotspot IPv4 address %q", ip)
+	}
+	return nil
+}
+
+// ValidatePassphrase checks optional WPA2 passphrase safety (empty or 8..63 printable chars).
+func ValidatePassphrase(pass string) error {
+	if pass == "" {
+		return nil
+	}
+	if len(pass) < 8 || len(pass) > 63 {
+		return errors.New("Wi-Fi password must be 8 to 63 characters (or empty for open networks)")
+	}
+	for i := 0; i < len(pass); i++ {
+		if pass[i] < 0x20 || pass[i] == 0x7f {
+			return errors.New("Wi-Fi password must not contain control characters")
+		}
+	}
+	return nil
+}
 
 type NetworkInfo struct {
 	SSID      string `json:"ssid"`
@@ -139,9 +189,21 @@ func (p *LinuxProvisioner) StartHotspot(ctx context.Context, ssid, password, ip 
 	if ip == "" {
 		ip = "192.168.4.1"
 	}
+	if err := ValidateIface(p.iface); err != nil {
+		return err
+	}
+	if err := ValidateSSID(ssid); err != nil {
+		return err
+	}
+	if err := ValidatePassphrase(password); err != nil {
+		return err
+	}
+	if err := ValidateIPv4(ip); err != nil {
+		return err
+	}
 
 	// Remove stale AP profile if any
-	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", hotspotConnName).Run()
+	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", "id", hotspotConnName).Run()
 
 	addArgs := []string{
 		"con", "add",
@@ -156,16 +218,19 @@ func (p *LinuxProvisioner) StartHotspot(ctx context.Context, ssid, password, ip 
 	}
 
 	modArgs := []string{
-		"con", "modify", hotspotConnName,
+		"con", "modify", "id", hotspotConnName,
 		"802-11-wireless.mode", "ap",
 		"802-11-wireless.band", "bg",
 		"ipv4.method", "shared",
-		"ipv4.addresses", ip + "/24",
+		"ipv4.addresses", strings.TrimSpace(ip) + "/24",
 		"ipv6.method", "disabled",
 	}
 	if password != "" {
 		modArgs = append(modArgs,
 			"wifi-sec.key-mgmt", "wpa-psk",
+			"wifi-sec.proto", "rsn",
+			"wifi-sec.pairwise", "ccmp",
+			"wifi-sec.group", "ccmp",
 			"wifi-sec.psk", password,
 		)
 	}
@@ -173,31 +238,42 @@ func (p *LinuxProvisioner) StartHotspot(ctx context.Context, ssid, password, ip 
 		return fmt.Errorf("configure hotspot profile: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 
-	if out, err := exec.CommandContext(ctx, "nmcli", "con", "up", hotspotConnName).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "nmcli", "con", "up", "id", hotspotConnName).CombinedOutput(); err != nil {
 		return fmt.Errorf("start hotspot: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
 func (p *LinuxProvisioner) StopHotspot(ctx context.Context) error {
-	_ = exec.CommandContext(ctx, "nmcli", "con", "down", hotspotConnName).Run()
-	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", hotspotConnName).Run()
+	_ = exec.CommandContext(ctx, "nmcli", "con", "down", "id", hotspotConnName).Run()
+	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", "id", hotspotConnName).Run()
 	return nil
 }
 
 func (p *LinuxProvisioner) ConnectWiFi(ctx context.Context, ssid, password string) error {
 	ssid = strings.TrimSpace(ssid)
-	if ssid == "" {
-		return errors.New("ssid is required")
+	if err := ValidateIface(p.iface); err != nil {
+		return err
+	}
+	if err := ValidateSSID(ssid); err != nil {
+		return err
+	}
+	if err := ValidatePassphrase(password); err != nil {
+		return err
 	}
 
 	// Trigger a fresh scan so NetworkManager sees the target SSID immediately after AP teardown
 	_ = exec.CommandContext(ctx, "nmcli", "dev", "wifi", "rescan", "ifname", p.iface).Run()
 
-	// Remove any older saved profile with the same SSID name so updated passwords take effect cleanly
-	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", ssid).Run()
+	// Remove any older saved profile with the same SSID name so updated passwords take effect cleanly.
+	// Using "id <ssid>" ensures SSIDs starting with '-' are never parsed as nmcli flags.
+	_ = exec.CommandContext(ctx, "nmcli", "con", "delete", "id", ssid).Run()
 
-	args := []string{"dev", "wifi", "connect", ssid, "ifname", p.iface}
+	args := []string{"dev", "wifi", "connect"}
+	if strings.HasPrefix(ssid, "-") {
+		args = append(args, "--")
+	}
+	args = append(args, ssid, "ifname", p.iface)
 	if password != "" {
 		args = append(args, "password", password)
 	}

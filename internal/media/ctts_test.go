@@ -87,3 +87,51 @@ func TestCTTSPatchingReader(t *testing.T) {
 		t.Fatalf("expected @@ on ranged seek, got %q", string(partial))
 	}
 }
+
+func makeBox64(fourCC string, payload []byte) []byte {
+	var buf bytes.Buffer
+	_ = binary.Write(&buf, binary.BigEndian, uint32(1))
+	buf.WriteString(fourCC)
+	_ = binary.Write(&buf, binary.BigEndian, uint64(16+len(payload)))
+	buf.Write(payload)
+	return buf.Bytes()
+}
+
+func TestCTTSPatchingReader64BitAndMultiTrack(t *testing.T) {
+	// Build a 64-bit extended-size moov containing TWO tracks, each with its own ctts box
+	ctts1 := makeBox("ctts", []byte{0, 0, 0, 0, 0, 0, 0, 1})
+	trak1 := makeBox("trak", makeBox("mdia", makeBox("minf", makeBox("stbl", ctts1))))
+	ctts2 := makeBox("ctts", []byte{0, 0, 0, 0, 0, 0, 0, 2})
+	trak2 := makeBox("trak", makeBox("mdia", makeBox("minf", makeBox("stbl", ctts2))))
+	moov64 := makeBox64("moov", append(trak1, trak2...))
+	ftyp := makeBox("ftyp", []byte("isom\x00\x00\x02\x00"))
+	mp4 := append(ftyp, moov64...)
+
+	p := filepath.Join(t.TempDir(), "multi64.mp4")
+	if err := os.WriteFile(p, mp4, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	r, err := NewCTTSPatchingReader(f)
+	if err != nil {
+		t.Fatalf("NewCTTSPatchingReader failed: %v", err)
+	}
+	if len(r.CTTSOffsets()) != 2 {
+		t.Fatalf("expected 2 ctts offsets in 64-bit multi-track MP4, got %v", r.CTTSOffsets())
+	}
+	patched, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(patched, []byte("ctts")) {
+		t.Fatal("expected all ctts boxes masked out in 64-bit multi-track MP4")
+	}
+	if bytes.Count(patched, []byte("@@@@")) != 2 {
+		t.Fatalf("expected 2 @@@@ replacements, got %d", bytes.Count(patched, []byte("@@@@")))
+	}
+}

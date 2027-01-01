@@ -112,6 +112,11 @@ func (g *YTAutoGrabber) SearchWithOptions(ctx context.Context, query string, lim
 
 	isURL := strings.HasPrefix(strings.ToLower(query), "http://") || strings.HasPrefix(strings.ToLower(query), "https://")
 	if isURL {
+		cleanURL, err := ValidateHTTPURL(query)
+		if err != nil {
+			return nil, false, err
+		}
+		query = cleanURL
 		if limit <= 0 || limit > 200 {
 			limit = 200
 		}
@@ -161,6 +166,7 @@ func (g *YTAutoGrabber) SearchWithOptions(ctx context.Context, query string, lim
 		"--no-warnings",
 		"--ignore-errors",
 		"--playlist-end", strconv.Itoa(limit),
+		"--",
 		target,
 	}
 	out, err := exec.CommandContext(searchCtx, bin, args...).Output()
@@ -244,13 +250,20 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 		return
 	}
 
-	audioFmt := pl.AudioFormat
-	if audioFmt == "" {
-		audioFmt = "mp3"
+	audioFmt, err := ValidateYtDlpAudioFormat(pl.AudioFormat)
+	if err != nil {
+		_ = g.playlists.SetTrackState(pl.ID, tr.VideoID, TrackError, "", err.Error())
+		return
 	}
-	quality := pl.AudioQuality
-	if quality == "" {
-		quality = "192K"
+	quality, err := ValidateYtDlpAudioQuality(pl.AudioQuality)
+	if err != nil {
+		_ = g.playlists.SetTrackState(pl.ID, tr.VideoID, TrackError, "", err.Error())
+		return
+	}
+	cleanURL, err := ValidateHTTPURL(tr.URL)
+	if err != nil {
+		_ = g.playlists.SetTrackState(pl.ID, tr.VideoID, TrackError, "", err.Error())
+		return
 	}
 
 	// Clean YouTube title/artist so filenames & Tesla ID3 tags look crisp
@@ -294,7 +307,10 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 		return
 	}
 
-	outTemplate := filepath.Join(destDir, stem+".%(ext)s")
+	// Escape literal '%' as '%%' so song titles like "100% Pure Love" aren't interpreted as yt-dlp template fields
+	escapedDir := strings.ReplaceAll(destDir, "%", "%%")
+	escapedStem := strings.ReplaceAll(stem, "%", "%%")
+	outTemplate := filepath.Join(escapedDir, escapedStem+".%(ext)s")
 	args := []string{
 		"--format", "bestaudio/best",
 		"--extract-audio",
@@ -310,7 +326,7 @@ func (g *YTAutoGrabber) downloadTrack(ctx context.Context, pl ManagedPlaylist, t
 	if strings.TrimSpace(cfg.Media.FFmpegBinary) != "" && cfg.Media.FFmpegBinary != "ffmpeg" {
 		args = append(args, "--ffmpeg-location", cfg.Media.FFmpegBinary)
 	}
-	args = append(args, tr.URL)
+	args = append(args, "--", cleanURL)
 
 	dlCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

@@ -12,7 +12,11 @@ import (
 	"sentryvault/internal/config"
 )
 
-const maxSyncRunHistory = 100
+const (
+	maxSyncRunHistory = 100
+	maxEventHistory   = 2000
+	maxPrunedEventAge = 180 * 24 * time.Hour
+)
 
 type UploadReceipt struct {
 	DestinationID string    `json:"destination_id"`
@@ -104,26 +108,49 @@ func NewLedger(path string) (*Ledger, error) {
 	return l, nil
 }
 
-func (l *Ledger) UpsertEvent(rec EventRecord) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
+func (l *Ledger) upsertEventLocked(rec EventRecord, now time.Time) {
 	existing, ok := l.data.Events[rec.Key]
-	now := time.Now().UTC()
 	if ok {
 		rec.Uploads = existing.Uploads
 		rec.FirstSeen = existing.FirstSeen
 		rec.PrunedAt = existing.PrunedAt
 		rec.LastSeen = now
 	} else {
-		if rec.Uploads == nil {
-			rec.Uploads = make(map[string]UploadReceipt)
+		uploadsCopy := make(map[string]UploadReceipt, len(rec.Uploads))
+		for k, v := range rec.Uploads {
+			uploadsCopy[k] = v
 		}
+		rec.Uploads = uploadsCopy
 		rec.FirstSeen = now
 		rec.LastSeen = now
 	}
+	if rec.PrunedAt != nil {
+		t := *rec.PrunedAt
+		rec.PrunedAt = &t
+	}
 	cp := rec
 	l.data.Events[rec.Key] = &cp
+}
+
+func (l *Ledger) UpsertEvent(rec EventRecord) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.upsertEventLocked(rec, time.Now().UTC())
+	return l.saveLocked()
+}
+
+// UpsertEvents records a batch of scanned events with a single atomic disk write,
+// avoiding O(N) JSON rewrites & SD card wear on Raspberry Pi during large scans.
+func (l *Ledger) UpsertEvents(recs []EventRecord) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now().UTC()
+	for _, rec := range recs {
+		l.upsertEventLocked(rec, now)
+	}
 	return l.saveLocked()
 }
 
@@ -217,7 +244,45 @@ func (l *Ledger) RecordSyncRun(run SyncRun) error {
 	l.data.Health.TotalEventsSynced += run.EventsSynced
 	l.data.Health.TotalBytesUploaded += run.BytesUploaded
 	l.data.Health.TotalBytesPruned += run.BytesPruned
+	l.pruneOldEventsLocked(time.Now().UTC())
 	return l.saveLocked()
+}
+
+func (l *Ledger) pruneOldEventsLocked(now time.Time) {
+	// 1. Remove pruned events older than maxPrunedEventAge (180 days)
+	cutoff := now.Add(-maxPrunedEventAge)
+	for k, rec := range l.data.Events {
+		if rec.PrunedAt != nil && rec.PrunedAt.Before(cutoff) {
+			delete(l.data.Events, k)
+		}
+	}
+	if len(l.data.Events) <= maxEventHistory {
+		return
+	}
+	// 2. If still over cap, evict oldest entries (prioritizing already-pruned events first)
+	type cand struct {
+		key    string
+		pruned bool
+		ts     time.Time
+	}
+	cands := make([]cand, 0, len(l.data.Events))
+	for k, rec := range l.data.Events {
+		ts := rec.LastSeen
+		if ts.IsZero() {
+			ts = rec.EventTime
+		}
+		cands = append(cands, cand{key: k, pruned: rec.PrunedAt != nil, ts: ts})
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		if cands[i].pruned != cands[j].pruned {
+			return cands[i].pruned // pruned events evicted before active ones
+		}
+		return cands[i].ts.Before(cands[j].ts)
+	})
+	excess := len(l.data.Events) - maxEventHistory
+	for i := 0; i < excess && i < len(cands); i++ {
+		delete(l.data.Events, cands[i].key)
+	}
 }
 
 // RecordFSCKCleanup records fsck recovery artifacts or corrupt truncated MP4 stubs cleaned on mount.
@@ -252,6 +317,10 @@ func (l *Ledger) ListEvents(limit int) []EventRecord {
 	out := make([]EventRecord, 0, len(l.data.Events))
 	for _, rec := range l.data.Events {
 		cp := *rec
+		if rec.PrunedAt != nil {
+			t := *rec.PrunedAt
+			cp.PrunedAt = &t
+		}
 		cp.Uploads = make(map[string]UploadReceipt, len(rec.Uploads))
 		for k, v := range rec.Uploads {
 			cp.Uploads[k] = v

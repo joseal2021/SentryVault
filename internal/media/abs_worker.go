@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,7 +36,7 @@ type ABSAutoGrabber struct {
 
 func NewABSAutoGrabber(cfgStore *config.Store, absStore *ABSStore, client *http.Client, logger *logging.RingLogger) *ABSAutoGrabber {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = NewStreamingHTTPClient()
 	}
 	return &ABSAutoGrabber{
 		cfgStore: cfgStore,
@@ -99,15 +100,21 @@ func (g *ABSAutoGrabber) Start(ctx context.Context) {
 // Login authenticates with an Audiobookshelf server using username + password
 // and returns the user's API token (so users don't have to hunt for tokens manually).
 func (g *ABSAutoGrabber) Login(ctx context.Context, serverURL, username, password string) (string, error) {
-	base := strings.TrimRight(strings.TrimSpace(serverURL), "/")
-	if base == "" || strings.TrimSpace(username) == "" {
+	base, err := ValidateHTTPURL(serverURL)
+	if err != nil {
+		return "", fmt.Errorf("server_url: %w", err)
+	}
+	base = strings.TrimRight(base, "/")
+	if strings.TrimSpace(username) == "" {
 		return "", errors.New("server_url and username are required")
 	}
 	payload, _ := json.Marshal(map[string]string{
 		"username": username,
 		"password": password,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/login", bytes.NewReader(payload))
+	apiCtx, cancel := context.WithTimeout(ctx, defaultAPIRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(apiCtx, http.MethodPost, base+"/login", bytes.NewReader(payload))
 	if err != nil {
 		return "", err
 	}
@@ -181,7 +188,7 @@ func (g *ABSAutoGrabber) BrowseCollections(ctx context.Context, libraryID string
 			Books []any  `json:"books"`
 		} `json:"results"`
 	}
-	if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/libraries/%s/collections", libraryID), &resp); err != nil {
+	if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/libraries/%s/collections", url.PathEscape(libraryID)), &resp); err != nil {
 		return nil, err
 	}
 
@@ -237,7 +244,7 @@ func (g *ABSAutoGrabber) BrowseBooks(ctx context.Context, mode, libraryID, colle
 		var resp struct {
 			Books []rawBook `json:"books"`
 		}
-		if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/collections/%s", collectionID), &resp); err != nil {
+		if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/collections/%s", url.PathEscape(collectionID)), &resp); err != nil {
 			return nil, err
 		}
 		items = resp.Books
@@ -248,7 +255,7 @@ func (g *ABSAutoGrabber) BrowseBooks(ctx context.Context, mode, libraryID, colle
 		var resp struct {
 			Results []rawBook `json:"results"`
 		}
-		if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/libraries/%s/items?limit=100", libraryID), &resp); err != nil {
+		if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/libraries/%s/items?limit=100", url.PathEscape(libraryID)), &resp); err != nil {
 			return nil, err
 		}
 		items = resp.Results
@@ -297,7 +304,9 @@ func (g *ABSAutoGrabber) FetchCover(ctx context.Context, itemID string) ([]byte,
 	if conn.ServerURL == "" || conn.ServerURL == "demo" || conn.APIKey == "" {
 		return nil, "", errors.New("no cover available")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/items/%s/cover?width=600", conn.ServerURL, itemID), nil)
+	apiCtx, cancel := context.WithTimeout(ctx, defaultAPIRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(apiCtx, http.MethodGet, fmt.Sprintf("%s/api/items/%s/cover?width=600", conn.ServerURL, url.PathEscape(itemID)), nil)
 	if err != nil {
 		return nil, "", err
 	}
@@ -409,7 +418,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 	}
 
 	var detail absLibraryItem
-	if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/items/%s", book.ItemID), &detail); err != nil {
+	if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/items/%s", url.PathEscape(book.ItemID)), &detail); err != nil {
 		_ = g.absStore.SetBookState(book.ItemID, ABSError, "", err.Error(), 0)
 		return
 	}
@@ -506,7 +515,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 		rawSrc := filepath.Join(bookDir, ".source-download"+srcExt)
 		defer os.Remove(rawSrc)
 
-		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, detail.ID, af.Ino)
+		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, url.PathEscape(detail.ID), url.PathEscape(af.Ino))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 		if err != nil {
 			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), 1)
@@ -609,7 +618,7 @@ func (g *ABSAutoGrabber) downloadBook(ctx context.Context, book ABSQueuedBook) {
 			}
 		}
 
-		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, detail.ID, af.Ino)
+		dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", conn.ServerURL, url.PathEscape(detail.ID), url.PathEscape(af.Ino))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 		if err != nil {
 			_ = g.absStore.SetBookState(book.ItemID, ABSError, folderRel, err.Error(), len(files))
@@ -707,7 +716,7 @@ func (g *ABSAutoGrabber) ReorganizeBooks(ctx context.Context) (int, error) {
 		if !b.CustomSeries {
 			if conn.ServerURL != "" && conn.ServerURL != "demo" && conn.APIKey != "" {
 				var detail absLibraryItem
-				if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/items/%s", b.ItemID), &detail); err == nil {
+				if err := g.getJSON(ctx, conn, fmt.Sprintf("/api/items/%s", url.PathEscape(b.ItemID)), &detail); err == nil {
 					if a := strings.TrimSpace(detail.Media.Metadata.AuthorName); a != "" {
 						author = a
 					}
@@ -929,7 +938,9 @@ func extractABSSeries(detail absLibraryItem) (string, string) {
 }
 
 func (g *ABSAutoGrabber) getJSON(ctx context.Context, conn ABSConnection, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, conn.ServerURL+path, nil)
+	apiCtx, cancel := context.WithTimeout(ctx, defaultAPIRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(apiCtx, http.MethodGet, conn.ServerURL+path, nil)
 	if err != nil {
 		return err
 	}

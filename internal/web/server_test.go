@@ -518,4 +518,113 @@ func TestWebServerEndpoints(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("HEAD /api/viewer/export?mode=grid expected 200, got %d", resp.StatusCode)
 	}
+
+	// 17. Tier 2 security hardening checks:
+	// 17a. PUT /api/config cannot hijack server-owned paths/binaries or disable auth
+	origCfg := store.Get()
+	hijack := origCfg
+	hijack.Media.FFmpegBinary = "/tmp/evil-ffmpeg"
+	hijack.Media.YtDlpBinary = "/tmp/evil-ytdlp"
+	hijack.Sync.RcloneBinary = "/tmp/evil-rclone"
+	hijack.Device.DataDir = "/etc"
+	hijack.Auth.Enabled = true
+	hijack.Auth.PasswordHash = "forged"
+	rawHijack, _ := json.Marshal(hijack)
+	hReq, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/config", bytes.NewReader(rawHijack))
+	hReq.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(hReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/config returned %d", resp.StatusCode)
+	}
+	afterHijack := store.Get()
+	if afterHijack.Media.FFmpegBinary != origCfg.Media.FFmpegBinary ||
+		afterHijack.Media.YtDlpBinary != origCfg.Media.YtDlpBinary ||
+		afterHijack.Sync.RcloneBinary != origCfg.Sync.RcloneBinary ||
+		afterHijack.Device.DataDir != origCfg.Device.DataDir ||
+		afterHijack.Auth.Enabled != origCfg.Auth.Enabled {
+		t.Fatalf("PUT /api/config allowed modifying locked server-owned fields: %+v", afterHijack)
+	}
+
+	// 17b. CSRF check blocks cross-origin POST and cross-site Sec-Fetch-Site
+	csrfReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/sync/now", nil)
+	csrfReq.Header.Set("Origin", "http://evil.example.com")
+	resp, err = http.DefaultClient.Do(csrfReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on cross-origin POST, got %d", resp.StatusCode)
+	}
+	csrfReq2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/sync/now", nil)
+	csrfReq2.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err = http.DefaultClient.Do(csrfReq2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on cross-site Sec-Fetch-Site POST, got %d", resp.StatusCode)
+	}
+
+	// 17c. ABS cover rejects path traversal id
+	resp, err = http.Get(ts.URL + "/api/media/abs/cover?id=../secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid cover id, got %d", resp.StatusCode)
+	}
+
+	// 17d. Cache-Control & nosniff headers on diagnostics and viewer thumbs
+	resp, err = http.Get(ts.URL + "/api/diagnostics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store on /api/diagnostics, got %q", resp.Header.Get("Cache-Control"))
+	}
+	resp, err = http.Get(ts.URL + "/api/viewer/thumb?key=SentryClips/2026-12-30_10-00-00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Cache-Control") != "private, max-age=3600" || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("unexpected thumb headers: cc=%q xcto=%q", resp.Header.Get("Cache-Control"), resp.Header.Get("X-Content-Type-Options"))
+	}
+
+	// 17e. Auth login lockout after 5 failures + SameSite=Strict cookie
+	resp, err = authedClient.Post(ts.URL+"/api/auth/password", "application/json", strings.NewReader(`{"enabled":true,"new_password":"lockout-test-pin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCookie := resp.Header.Get("Set-Cookie")
+	resp.Body.Close()
+	if !strings.Contains(strings.ToLower(setCookie), "samesite=strict") {
+		t.Fatalf("expected SameSite=Strict session cookie, got %q", setCookie)
+	}
+	for i := 0; i < 5; i++ {
+		rFail, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"wrong-pin"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rFail.Body.Close()
+		if rFail.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rFail.StatusCode)
+		}
+	}
+	rLock, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"password":"lockout-test-pin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rLock.Body.Close()
+	if rLock.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 lockout after 5 failures, got %d", rLock.StatusCode)
+	}
 }

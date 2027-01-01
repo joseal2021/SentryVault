@@ -139,11 +139,20 @@ func (s *YTPlaylistStore) CreatePlaylist(name, format, quality, autoWatchURL str
 	if name == "" {
 		return ManagedPlaylist{}, errors.New("playlist name is required")
 	}
-	if format == "" {
-		format = "mp3"
+	cleanFmt, err := ValidateYtDlpAudioFormat(format)
+	if err != nil {
+		return ManagedPlaylist{}, err
 	}
-	if quality == "" {
-		quality = "192K"
+	cleanQual, err := ValidateYtDlpAudioQuality(quality)
+	if err != nil {
+		return ManagedPlaylist{}, err
+	}
+	cleanWatch := strings.TrimSpace(autoWatchURL)
+	if cleanWatch != "" {
+		cleanWatch, err = ValidateHTTPURL(cleanWatch)
+		if err != nil {
+			return ManagedPlaylist{}, fmt.Errorf("auto_watch_url: %w", err)
+		}
 	}
 
 	s.mu.Lock()
@@ -158,9 +167,9 @@ func (s *YTPlaylistStore) CreatePlaylist(name, format, quality, autoWatchURL str
 	pl := ManagedPlaylist{
 		ID:           fmt.Sprintf("pl-%d", time.Now().UnixNano()),
 		Name:         name,
-		AudioFormat:  format,
-		AudioQuality: quality,
-		AutoWatchURL: strings.TrimSpace(autoWatchURL),
+		AudioFormat:  cleanFmt,
+		AudioQuality: cleanQual,
+		AutoWatchURL: cleanWatch,
 		CreatedAt:    time.Now().UTC(),
 		Tracks:       []PlaylistTrack{},
 	}
@@ -169,6 +178,25 @@ func (s *YTPlaylistStore) CreatePlaylist(name, format, quality, autoWatchURL str
 }
 
 func (s *YTPlaylistStore) UpdatePlaylist(id, name, format, quality, autoWatchURL string) (ManagedPlaylist, error) {
+	var cleanFmt, cleanQual, cleanWatch string
+	var err error
+	if format != "" {
+		if cleanFmt, err = ValidateYtDlpAudioFormat(format); err != nil {
+			return ManagedPlaylist{}, err
+		}
+	}
+	if quality != "" {
+		if cleanQual, err = ValidateYtDlpAudioQuality(quality); err != nil {
+			return ManagedPlaylist{}, err
+		}
+	}
+	cleanWatch = strings.TrimSpace(autoWatchURL)
+	if cleanWatch != "" {
+		if cleanWatch, err = ValidateHTTPURL(cleanWatch); err != nil {
+			return ManagedPlaylist{}, fmt.Errorf("auto_watch_url: %w", err)
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -177,13 +205,13 @@ func (s *YTPlaylistStore) UpdatePlaylist(id, name, format, quality, autoWatchURL
 			if strings.TrimSpace(name) != "" {
 				s.data.Playlists[i].Name = strings.TrimSpace(name)
 			}
-			if format != "" {
-				s.data.Playlists[i].AudioFormat = format
+			if cleanFmt != "" {
+				s.data.Playlists[i].AudioFormat = cleanFmt
 			}
-			if quality != "" {
-				s.data.Playlists[i].AudioQuality = quality
+			if cleanQual != "" {
+				s.data.Playlists[i].AudioQuality = cleanQual
 			}
-			s.data.Playlists[i].AutoWatchURL = strings.TrimSpace(autoWatchURL)
+			s.data.Playlists[i].AutoWatchURL = cleanWatch
 			return s.data.Playlists[i], s.saveLocked()
 		}
 	}
@@ -229,12 +257,18 @@ func (s *YTPlaylistStore) AddTracks(playlistID string, items []SearchResult) (in
 	now := time.Now().UTC()
 	for _, it := range items {
 		vid := strings.TrimSpace(it.VideoID)
-		if vid == "" || existing[vid] {
+		if vid == "" || !validYtVideoIDRe.MatchString(vid) || existing[vid] {
 			continue
 		}
 		u := strings.TrimSpace(it.URL)
 		if u == "" {
 			u = "https://www.youtube.com/watch?v=" + vid
+		} else {
+			cleanU, err := ValidateHTTPURL(u)
+			if err != nil {
+				continue
+			}
+			u = cleanU
 		}
 		s.data.Playlists[idx].Tracks = append(s.data.Playlists[idx].Tracks, PlaylistTrack{
 			VideoID:     vid,
@@ -297,6 +331,27 @@ func (s *YTPlaylistStore) RetryTrack(playlistID, videoID string) error {
 	return errors.New("track not found")
 }
 
+func clonePlaylistTrack(tr PlaylistTrack) PlaylistTrack {
+	if tr.DownloadedAt != nil {
+		t := *tr.DownloadedAt
+		tr.DownloadedAt = &t
+	}
+	return tr
+}
+
+func cloneManagedPlaylist(pl ManagedPlaylist) ManagedPlaylist {
+	cp := pl
+	if pl.LastCheckAt != nil {
+		t := *pl.LastCheckAt
+		cp.LastCheckAt = &t
+	}
+	cp.Tracks = make([]PlaylistTrack, len(pl.Tracks))
+	for i, tr := range pl.Tracks {
+		cp.Tracks[i] = clonePlaylistTrack(tr)
+	}
+	return cp
+}
+
 func (s *YTPlaylistStore) NextQueued() (ManagedPlaylist, PlaylistTrack, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -304,7 +359,7 @@ func (s *YTPlaylistStore) NextQueued() (ManagedPlaylist, PlaylistTrack, bool) {
 	for _, pl := range s.data.Playlists {
 		for _, tr := range pl.Tracks {
 			if tr.Status == TrackQueued {
-				return pl, tr, true
+				return cloneManagedPlaylist(pl), clonePlaylistTrack(tr), true
 			}
 		}
 	}

@@ -35,16 +35,13 @@ func (s *Syncer) syncRcloneMirror(ctx context.Context, cfg config.Config, src co
 		return SyncResult{}, err
 	}
 
-	// Build temporary isolated rclone.conf using the existing uploader logic
+	// Build isolated per-invocation rclone.conf using the hardened uploader helper
 	rc := uploader.NewRcloneUploader()
-	confText, err := rc.BuildRcloneConfig(ctx, cfg, *dest)
+	confPath, cleanup, err := rc.WriteTempRcloneConfig(ctx, cfg, *dest)
 	if err != nil {
 		return SyncResult{}, err
 	}
-	confPath := filepath.Join(cfg.Device.DataDir, "config", "rclone_media.conf")
-	if err := config.AtomicWriteFile(confPath, []byte(confText), 0o600); err != nil {
-		return SyncResult{}, err
-	}
+	defer cleanup()
 
 	// Build remote path: if RemoteSubpath is set, resolve relative to destination root
 	remoteSrc := uploader.RemoteRoot(*dest)
@@ -73,8 +70,6 @@ func (s *Syncer) syncRcloneMirror(ctx context.Context, cfg config.Config, src co
 
 	args := []string{
 		rcloneAction,
-		remoteSrc,
-		localTarget,
 		"--config", confPath,
 		"--transfers", strconv.Itoa(transfers),
 		"--modify-window", "2s", // FAT32 2-second mtime granularity prevents unnecessary re-copies
@@ -95,6 +90,7 @@ func (s *Syncer) syncRcloneMirror(ctx context.Context, cfg config.Config, src co
 	if strings.TrimSpace(cfg.Sync.BandwidthLimit) != "" {
 		args = append(args, "--bwlimit", strings.TrimSpace(cfg.Sync.BandwidthLimit))
 	}
+	args = append(args, "--", remoteSrc, localTarget)
 
 	beforeCount := countFiles(localTarget)
 	out, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()

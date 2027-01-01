@@ -105,7 +105,13 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  sentryvault-li
 
 func TestUpdateYtDlpWithSHA256(t *testing.T) {
 	wantAsset := ExpectedYtDlpAssetName(runtime.GOOS, runtime.GOARCH)
-	fakePayload := bytes.Repeat([]byte("YTDLP-TEST-BIN-"), 10000) // ~150 KB
+	header := []byte("#!/usr/bin/env python3\n")
+	if runtime.GOOS == "windows" {
+		header = []byte{'M', 'Z', 0x90, 0x00}
+	} else if runtime.GOOS == "linux" {
+		header = []byte{0x7f, 'E', 'L', 'F'}
+	}
+	fakePayload := append(header, bytes.Repeat([]byte("YTDLP-TEST-BIN-"), 10000)...) // ~150 KB
 	sum := sha256.Sum256(fakePayload)
 	sumHex := hex.EncodeToString(sum[:])
 
@@ -150,5 +156,72 @@ func TestUpdateYtDlpWithSHA256(t *testing.T) {
 	}
 	if _, err := os.Stat(st.PersistentPath); err != nil {
 		t.Fatalf("expected persistent yt-dlp binary at %s: %v", st.PersistentPath, err)
+	}
+}
+
+func TestUpdaterFailClosedHardening(t *testing.T) {
+	wantAsset := ExpectedAssetName(runtime.GOOS, runtime.GOARCH)
+	wantYt := ExpectedYtDlpAssetName(runtime.GOOS, runtime.GOARCH)
+
+	// 1. Invalid repo format rejected
+	dir := t.TempDir()
+	defaults := config.DefaultConfig(dir)
+	defaults.Update.Repo = "../evil/repo"
+	store, err := config.NewStore(filepath.Join(dir, "config.json"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := New("v0.4.0", store, nil, logging.NewRingLogger(50, io.Discard))
+	if _, err := up.Check(context.Background()); err == nil {
+		t.Fatal("expected invalid repo format to be rejected")
+	}
+
+	// 2. Untrusted download host rejected
+	if err := up.validateDownloadURL("https://evil.example.com/sentryvault"); err == nil {
+		t.Fatal("expected untrusted host rejected")
+	}
+	if err := up.validateDownloadURL("http://github.com/joseal2021/SentryVault/releases/download/v1/bin"); err == nil {
+		t.Fatal("expected non-HTTPS github URL rejected")
+	}
+	if err := up.validateDownloadURL("https://objects.githubusercontent.com/release/bin"); err != nil {
+		t.Fatalf("expected trusted GitHub HTTPS URL allowed, got %v", err)
+	}
+
+	// 3. Apply() fails closed when SHA256SUMS is missing
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/joseal2021/SentryVault/releases/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v9.9.9",
+				"assets": []map[string]any{
+					{"name": wantAsset, "size": 2000000, "browser_download_url": srvURL + "/dl/bin"},
+				},
+			})
+		case "/repos/yt-dlp/yt-dlp/releases/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "2026.12.29",
+				"assets": []map[string]any{
+					{"name": wantYt, "browser_download_url": srvURL + "/dl/yt"},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	cfg := store.Get()
+	cfg.Update.Repo = "joseal2021/SentryVault"
+	_ = store.Update(cfg)
+	up = New("v0.4.0", store, srv.Client(), logging.NewRingLogger(50, io.Discard))
+	up.apiBase = srv.URL
+
+	if _, err := up.Apply(context.Background()); err == nil || !bytes.Contains([]byte(err.Error()), []byte("SHA256SUMS")) {
+		t.Fatalf("expected Apply() to fail closed when SHA256SUMS missing, got %v", err)
+	}
+	if _, err := up.UpdateYtDlp(context.Background()); err == nil || !bytes.Contains([]byte(err.Error()), []byte("SHA2-256SUMS")) {
+		t.Fatalf("expected UpdateYtDlp() to fail closed when SHA2-256SUMS missing, got %v", err)
 	}
 }

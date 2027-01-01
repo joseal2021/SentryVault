@@ -353,7 +353,11 @@ func SplitAudiobookByChapters(
 
 		outName := ChapterOutputFilename(i+1, len(valid), ch.Title, outExt)
 		outPath := filepath.Join(outDir, outName)
-		tmpPath := filepath.Join(outDir, fmt.Sprintf(".ch-%d-%03d%s", os.Getpid(), i+1, outExt))
+		tmpPath, err := createTempWithExt(outDir, fmt.Sprintf(".ch-%03d", i+1), outExt)
+		if err != nil {
+			cleanupCreated()
+			return nil, fmt.Errorf("create temp chapter file: %w", err)
+		}
 
 		args := []string{"-y", "-v", "error"}
 		if ch.Start > 0.001 {

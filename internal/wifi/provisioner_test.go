@@ -130,3 +130,39 @@ func TestHotspotSSIDNeverTreatedAsHome(t *testing.T) {
 		t.Fatalf("expected setup hotspot launched when only hotspot SSID was seen")
 	}
 }
+
+func TestWiFiInputValidators(t *testing.T) {
+	if err := ValidateSSID("HomeWiFi-5G"); err != nil {
+		t.Fatalf("valid SSID rejected: %v", err)
+	}
+	for _, bad := range []string{"", "bad\nssid", "bad\x00ssid", "123456789012345678901234567890123"} {
+		if err := ValidateSSID(bad); err == nil {
+			t.Fatalf("expected invalid SSID %q rejected", bad)
+		}
+	}
+	if err := ValidateIface("wlan0"); err != nil {
+		t.Fatalf("valid iface rejected: %v", err)
+	}
+	for _, bad := range []string{"", "-wlan0", "wlan0;id", "wlan0\n"} {
+		if err := ValidateIface(bad); err == nil {
+			t.Fatalf("expected invalid iface %q rejected", bad)
+		}
+	}
+	if err := ValidateIPv4("192.168.4.1"); err != nil {
+		t.Fatalf("valid IPv4 rejected: %v", err)
+	}
+	for _, bad := range []string{"", "not-an-ip", "::1", "192.168.4.1/24"} {
+		if err := ValidateIPv4(bad); err == nil {
+			t.Fatalf("expected invalid IPv4 %q rejected", bad)
+		}
+	}
+	if err := ValidatePassphrase(""); err != nil {
+		t.Fatalf("empty passphrase (open) should be allowed: %v", err)
+	}
+	if err := ValidatePassphrase("short"); err == nil {
+		t.Fatal("expected short passphrase rejected")
+	}
+	if err := ValidatePassphrase("validpass\ninjected"); err == nil {
+		t.Fatal("expected newline in passphrase rejected")
+	}
+}

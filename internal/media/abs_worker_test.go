@@ -127,8 +127,8 @@ func TestABSAutoGrabberBrowseLoginAndDownload(t *testing.T) {
 		t.Fatalf("expected 1 in-progress book queued, got %d err=%v", added, err)
 	}
 
-	// Wait for both chapters to download into StagingDir/Audiobooks/Frank Herbert/Dune/
-	deadline := time.Now().Add(4 * time.Second)
+	// Wait for both chapters to download into StagingDir/Audiobooks/Dune Chronicles/01 - Dune/
+	deadline := time.Now().Add(12 * time.Second)
 	var ready bool
 	for time.Now().Before(deadline) {
 		for _, b := range absStore.ListBooks() {

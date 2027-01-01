@@ -25,22 +25,48 @@ set -euo pipefail
 REPO="${SENTRYVAULT_REPO:-joseal2021/SentryVault}"
 VERSION="${SENTRYVAULT_VERSION:-latest}"
 TOKEN="${GITHUB_TOKEN:-}"
+SKIP_VERIFY="false"
 SETUP_ARGS=()
+
+usage() {
+  cat <<'EOF'
+SentryVault One-Command Raspberry Pi Installer
+Downloads the latest GitHub Release binary + provisioning scripts, verifies SHA-256 checksums,
+and runs setup-pi.sh.
+
+Optional flags:
+  --repo owner/name      GitHub repository (default: joseal2021/SentryVault)
+  --version v0.4.12      Install a specific release tag instead of latest
+  --token ghp_...        GitHub Personal Access Token (or set GITHUB_TOKEN env var)
+  --skip-verify          Skip SHA-256 verification (NOT recommended)
+  --size-gb N            Forwarded to setup-pi.sh
+  --media-size-gb N      Forwarded to setup-pi.sh
+  --fs vfat|exfat        Forwarded to setup-pi.sh (default: vfat)
+  --hostname NAME        Forwarded to setup-pi.sh (default: sentryvault)
+  --data-dir PATH        Forwarded to setup-pi.sh (default: /data)
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)          REPO="$2"; shift 2 ;;
     --version)       VERSION="$2"; shift 2 ;;
     --token)         TOKEN="$2"; shift 2 ;;
+    --skip-verify)   SKIP_VERIFY="true"; shift 1 ;;
     --size-gb|--media-size-gb|--fs|--hostname|--data-dir)
                      SETUP_ARGS+=("$1" "$2"); shift 2 ;;
     -h|--help)
-      sed -n '3,22p' "$0"
+      usage
       exit 0
       ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
+
+if ! [[ "${REPO}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+  echo "ERROR: Invalid --repo value '${REPO}'. Expected owner/name."
+  exit 1
+fi
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Please run as root: sudo bash $0"
@@ -50,7 +76,11 @@ fi
 ARCH="$(uname -m)"
 case "${ARCH}" in
   aarch64|arm64) ASSET_NAME="sentryvault-linux-arm64" ;;
-  armv7l|armv6l) ASSET_NAME="sentryvault-linux-armv7" ;;
+  armv7l)        ASSET_NAME="sentryvault-linux-armv7" ;;
+  armv6l)
+    echo "ERROR: Raspberry Pi Zero 1 / W (armv6l) is not supported (requires Pi Zero 2 W / Pi 3 / Pi 4 / Pi 5)."
+    exit 1
+    ;;
   *)
     echo "ERROR: Unsupported architecture '${ARCH}'. SentryVault Pi installer expects aarch64 or armv7l."
     exit 1
@@ -160,26 +190,53 @@ if [[ "${MAGIC}" != "7f454c46" ]]; then
   exit 1
 fi
 
-# Verify SHA-256 checksum when SHA256SUMS is published with the release
-if [[ -n "${SUMS_URL}" ]] && command -v sha256sum >/dev/null 2>&1; then
-  echo "==> Verifying SHA-256 checksum for ${ASSET_NAME}..."
-  download_asset "${SUMS_URL}" "${TMP_DIR}/SHA256SUMS" ""
-  EXPECTED_SHA="$(awk -v target="${ASSET_NAME}" '{
+verify_sha256() {
+  local target_name="$1"
+  local file_path="$2"
+  local required="$3"
+
+  if [[ "${SKIP_VERIFY}" == "true" ]]; then
+    return 0
+  fi
+
+  local expected_sha
+  expected_sha="$(awk -v target="${target_name}" '{
     name=$2; sub(/^\*/, "", name); sub(/^.*\//, "", name);
     if (name == target) { print tolower($1); exit }
   }' "${TMP_DIR}/SHA256SUMS")"
-  ACTUAL_SHA="$(sha256sum "${TMP_DIR}/${ASSET_NAME}" | awk '{print tolower($1)}')"
-  if [[ -z "${EXPECTED_SHA}" ]]; then
-    echo "ERROR: ${ASSET_NAME} not found in release SHA256SUMS."
+
+  if [[ -z "${expected_sha}" ]]; then
+    if [[ "${required}" == "true" ]]; then
+      echo "ERROR: ${target_name} not found in release SHA256SUMS."
+      exit 1
+    fi
+    return 0
+  fi
+
+  local actual_sha
+  actual_sha="$(sha256sum "${file_path}" | awk '{print tolower($1)}')"
+  if [[ "${expected_sha}" != "${actual_sha}" ]]; then
+    echo "ERROR: SHA-256 checksum mismatch for ${target_name}!"
+    echo "       Expected: ${expected_sha}"
+    echo "       Actual:   ${actual_sha}"
     exit 1
   fi
-  if [[ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]]; then
-    echo "ERROR: SHA-256 checksum mismatch for ${ASSET_NAME}!"
-    echo "       Expected: ${EXPECTED_SHA}"
-    echo "       Actual:   ${ACTUAL_SHA}"
+  echo "    SHA-256 verified (${target_name}): ${actual_sha:0:16}..."
+}
+
+# Fail-closed SHA-256 verification (unless user explicitly passes --skip-verify)
+if [[ "${SKIP_VERIFY}" != "true" ]]; then
+  if [[ -z "${SUMS_URL}" ]]; then
+    echo "ERROR: Release ${RELEASE_TAG} does not publish SHA256SUMS. Aborting unverified install (pass --skip-verify to override)."
     exit 1
   fi
-  echo "    SHA-256 verified: ${ACTUAL_SHA:0:16}..."
+  if ! command -v sha256sum >/dev/null 2>&1; then
+    echo "ERROR: sha256sum is required to verify release checksums (install coreutils or pass --skip-verify)."
+    exit 1
+  fi
+  echo "==> Verifying SHA-256 checksums for ${RELEASE_TAG}..."
+  download_asset "${SUMS_URL}" "${TMP_DIR}/SHA256SUMS" ""
+  verify_sha256 "${ASSET_NAME}" "${TMP_DIR}/${ASSET_NAME}" "true"
 fi
 chmod 0755 "${TMP_DIR}/${ASSET_NAME}"
 
@@ -187,6 +244,9 @@ echo "==> Downloading Pi provisioning scripts..."
 download_asset "${SETUP_URL}" "${TMP_DIR}/setup-pi.sh" "scripts/setup-pi.sh"
 download_asset "${ROROOT_URL}" "${TMP_DIR}/ro-rootfs.sh" "scripts/ro-rootfs.sh"
 download_asset "${SERVICE_URL}" "${TMP_DIR}/sentryvault.service" "scripts/sentryvault.service"
+verify_sha256 "setup-pi.sh" "${TMP_DIR}/setup-pi.sh" "false"
+verify_sha256 "ro-rootfs.sh" "${TMP_DIR}/ro-rootfs.sh" "false"
+verify_sha256 "sentryvault.service" "${TMP_DIR}/sentryvault.service" "false"
 chmod 0755 "${TMP_DIR}/setup-pi.sh" "${TMP_DIR}/ro-rootfs.sh"
 
 echo "==> Running setup-pi.sh for SentryVault ${RELEASE_TAG}..."

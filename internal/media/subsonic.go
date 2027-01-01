@@ -12,10 +12,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"sentryvault/internal/config"
 )
+
+var validAudioExtRe = regexp.MustCompile(`^[a-z0-9]{1,8}$`)
 
 type subsonicEnvelope struct {
 	Response struct {
@@ -82,14 +85,17 @@ func (s *Syncer) syncSubsonic(ctx context.Context, src config.MediaSource, media
 		}
 
 		for idx, track := range detail.Response.Playlist.Entry {
-			ext := strings.ToLower(strings.TrimPrefix(track.Suffix, "."))
-			if cfg.TranscodeMP3 || ext == "" {
+			ext := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(track.Suffix), "."))
+			if cfg.TranscodeMP3 || !validAudioExtRe.MatchString(ext) {
 				ext = "mp3"
 			}
 			artist := sanitizeSegment(track.Artist)
 			title := sanitizeSegment(track.Title)
 			if title == "" {
-				title = track.ID
+				title = sanitizeSegment(track.ID)
+			}
+			if title == "" {
+				title = fmt.Sprintf("track-%02d", idx+1)
 			}
 			var fname string
 			if artist != "" {
@@ -131,8 +137,10 @@ func (s *Syncer) syncSubsonic(ctx context.Context, src config.MediaSource, media
 }
 
 func (s *Syncer) subsonicCall(ctx context.Context, baseURL string, cfg *config.SubsonicSource, method string, extra url.Values) (subsonicEnvelope, error) {
+	apiCtx, cancel := context.WithTimeout(ctx, defaultAPIRequestTimeout)
+	defer cancel()
 	u := buildSubsonicURL(baseURL, cfg, method, extra)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(apiCtx, http.MethodGet, u, nil)
 	if err != nil {
 		return subsonicEnvelope{}, err
 	}

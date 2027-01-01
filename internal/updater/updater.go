@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"sentryvault/internal/config"
@@ -39,6 +42,8 @@ type ReleaseInfo struct {
 	ChecksumBrowserURL string `json:"-"`
 }
 
+var validGitHubRepoRe = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+
 // Updater checks GitHub Releases (supporting both public repos and private repos via PAT)
 // and atomically replaces the running SentryVault binary with zero downtime on Pi Zero 2 W.
 type Updater struct {
@@ -48,6 +53,7 @@ type Updater struct {
 	client         *http.Client
 	logger         *logging.RingLogger
 	onRestart      func()
+	opMu           sync.Mutex
 }
 
 func New(currentVersion string, store *config.Store, client *http.Client, logger *logging.RingLogger) *Updater {
@@ -88,11 +94,51 @@ func ExpectedAssetName(goos, goarch string) string {
 	}
 }
 
+func (u *Updater) validateDownloadURL(rawURL string) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("invalid download URL %q", rawURL)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+
+	isGitHubHost := host == "github.com" ||
+		host == "api.github.com" ||
+		strings.HasSuffix(host, ".github.com") ||
+		strings.HasSuffix(host, ".githubusercontent.com")
+
+	if isGitHubHost {
+		if scheme != "https" {
+			return fmt.Errorf("refusing non-HTTPS GitHub URL %q", rawURL)
+		}
+		return nil
+	}
+
+	// Allow custom test server host only when apiBase was explicitly overridden away from api.github.com
+	if base, bErr := url.Parse(u.apiBase); bErr == nil && !strings.EqualFold(base.Hostname(), "api.github.com") {
+		if strings.EqualFold(parsed.Host, base.Host) && (scheme == "http" || scheme == "https") {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("refusing download from untrusted host %q", parsed.Host)
+}
+
+func fsyncDir(dir string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
 // Check queries GitHub's latest release API for the configured repo.
 func (u *Updater) Check(ctx context.Context) (ReleaseInfo, error) {
 	cfg := u.store.Get()
 	repo := strings.Trim(strings.TrimSpace(cfg.Update.Repo), "/")
-	if repo == "" || !strings.Contains(repo, "/") {
+	if !validGitHubRepoRe.MatchString(repo) || strings.Contains(repo, "..") {
 		return ReleaseInfo{}, errors.New("update.repo must be in owner/repo format (e.g. joseal2021/SentryVault)")
 	}
 
@@ -169,9 +215,15 @@ func (u *Updater) Check(ctx context.Context) (ReleaseInfo, error) {
 	return info, nil
 }
 
-// Apply downloads the matching release binary, validates its magic header (ELF on Linux, MZ on Windows),
-// atomically swaps the executable on disk, and schedules a clean restart so systemd launches the new version.
+// Apply downloads the matching release binary, verifies its SHA-256 checksum (fail-closed)
+// and binary magic header (ELF on Linux, MZ on Windows), atomically swaps the executable on disk
+// while keeping a .bak rollback copy, and schedules a clean restart.
 func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
+	if !u.opMu.TryLock() {
+		return ReleaseInfo{}, errors.New("another update is already in progress")
+	}
+	defer u.opMu.Unlock()
+
 	info, err := u.Check(ctx)
 	if err != nil {
 		return ReleaseInfo{}, err
@@ -179,17 +231,28 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 	if info.AssetAPIURL == "" && info.AssetBrowserURL == "" {
 		return info, fmt.Errorf("release %s does not contain an asset named %q", info.LatestVersion, info.AssetName)
 	}
+	if !info.ChecksumAvailable {
+		return info, fmt.Errorf("release %s does not publish SHA256SUMS — refusing unverified OTA update", info.LatestVersion)
+	}
 
 	exePath, err := os.Executable()
 	if err != nil {
 		return info, fmt.Errorf("resolve executable path: %w", err)
 	}
-	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-		exePath = resolved
+	resolved, err := filepath.EvalSymlinks(exePath)
+	if err != nil {
+		return info, fmt.Errorf("resolve executable symlinks: %w", err)
 	}
+	exePath = resolved
 
 	cfg := u.store.Get()
 	tok := strings.TrimSpace(cfg.Update.GitHubToken)
+
+	// Fetch and parse expected SHA-256 before writing anything to disk
+	expectedSHA, err := u.fetchExpectedSHA256(ctx, info, tok)
+	if err != nil {
+		return info, fmt.Errorf("fetch SHA256SUMS: %w", err)
+	}
 
 	// For private repos, download via the asset API URL with Accept: application/octet-stream
 	dlURL := info.AssetBrowserURL
@@ -197,6 +260,9 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 	if tok != "" && info.AssetAPIURL != "" {
 		dlURL = info.AssetAPIURL
 		useAPIHeader = true
+	}
+	if err := u.validateDownloadURL(dlURL); err != nil {
+		return info, err
 	}
 
 	if u.logger != nil {
@@ -253,21 +319,18 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 	if written < 1024*1024 {
 		return info, fmt.Errorf("downloaded file too small (%d bytes) — aborting update", written)
 	}
+	if info.AssetSize > 0 && written != info.AssetSize {
+		return info, fmt.Errorf("downloaded size mismatch: expected %d bytes, got %d", info.AssetSize, written)
+	}
 	if err := validateBinaryHeader(tmpPath, runtime.GOOS); err != nil {
 		return info, err
 	}
-	if info.ChecksumAvailable {
-		expectedSHA, err := u.fetchExpectedSHA256(ctx, info, tok)
-		if err != nil {
-			return info, fmt.Errorf("fetch SHA256SUMS: %w", err)
-		}
-		if !strings.EqualFold(actualSHA, expectedSHA) {
-			return info, fmt.Errorf("SHA-256 checksum mismatch for %s: expected %s, got %s", info.AssetName, expectedSHA, actualSHA)
-		}
-		info.VerifiedSHA256 = actualSHA
-		if u.logger != nil {
-			u.logger.Info("updater", "Verified SHA-256 checksum for %s (%s...)", info.AssetName, actualSHA[:16])
-		}
+	if !strings.EqualFold(actualSHA, expectedSHA) {
+		return info, fmt.Errorf("SHA-256 checksum mismatch for %s: expected %s, got %s", info.AssetName, expectedSHA, actualSHA)
+	}
+	info.VerifiedSHA256 = actualSHA
+	if u.logger != nil {
+		u.logger.Info("updater", "Verified SHA-256 checksum for %s (%s...)", info.AssetName, actualSHA[:16])
 	}
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
 		return info, err
@@ -286,10 +349,12 @@ func (u *Updater) Apply(ctx context.Context) (ReleaseInfo, error) {
 			return info, fmt.Errorf("swap executable: %w", err)
 		}
 	} else {
-		// Linux atomic rename replaces the binary cleanly while the old inode finishes exiting
+		// Hardlink current inode to .bak before atomic rename so rollback always exists on Linux
+		_ = os.Link(exePath, backupPath)
 		if err := os.Rename(tmpPath, exePath); err != nil {
 			return info, fmt.Errorf("atomic swap %s: %w", exePath, err)
 		}
+		fsyncDir(dir)
 	}
 	cleanup = false
 
@@ -312,6 +377,9 @@ func (u *Updater) fetchExpectedSHA256(ctx context.Context, info ReleaseInfo, tok
 	if tok != "" && info.ChecksumAPIURL != "" {
 		sumURL = info.ChecksumAPIURL
 		useAPIHeader = true
+	}
+	if err := u.validateDownloadURL(sumURL); err != nil {
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumURL, nil)
 	if err != nil {

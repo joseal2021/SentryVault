@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -490,6 +491,43 @@ func (d Destination) EffectiveFolders(defaults []string) []string {
 	return []string{"SentryClips", "SavedClips"}
 }
 
+func isSensitiveOptionKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	for _, needle := range []string{"pass", "secret", "token", "key", "auth", "cred", "pwd"} {
+		if strings.Contains(k, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameTarget(a, b string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/"))
+}
+
+func sameCustomRcloneEndpoint(nextOpts, prevOpts map[string]string) bool {
+	endpointKeys := []string{"host", "endpoint", "url", "server", "remote", "bucket", "share"}
+	for _, k := range endpointKeys {
+		var nv, pv string
+		for nk, v := range nextOpts {
+			if strings.EqualFold(strings.TrimSpace(nk), k) {
+				nv = v
+				break
+			}
+		}
+		for pk, v := range prevOpts {
+			if strings.EqualFold(strings.TrimSpace(pk), k) {
+				pv = v
+				break
+			}
+		}
+		if !sameTarget(nv, pv) {
+			return false
+		}
+	}
+	return true
+}
+
 // Sanitized returns a deep copy of Config with credentials masked for UI responses.
 func (c Config) Sanitized() Config {
 	raw, _ := json.Marshal(c)
@@ -523,15 +561,30 @@ func (c Config) Sanitized() Config {
 		if d.S3 != nil && d.S3.SecretAccessKey != "" {
 			d.S3.SecretAccessKey = RedactedSecret
 		}
+		if d.CustomRclone != nil && len(d.CustomRclone.Options) > 0 {
+			for k, v := range d.CustomRclone.Options {
+				if v != "" && isSensitiveOptionKey(k) {
+					d.CustomRclone.Options[k] = RedactedSecret
+				}
+			}
+		}
 	}
 
 	for i := range cp.Notifications {
 		n := &cp.Notifications[i]
+		if n.WebhookURL != "" {
+			n.WebhookURL = RedactedSecret
+		}
 		if n.BotToken != "" {
 			n.BotToken = RedactedSecret
 		}
 		if n.AuthToken != "" {
 			n.AuthToken = RedactedSecret
+		}
+		for k, v := range n.Headers {
+			if v != "" {
+				n.Headers[k] = RedactedSecret
+			}
 		}
 	}
 
@@ -558,7 +611,8 @@ func (c Config) Sanitized() Config {
 }
 
 // PreserveRedactedSecrets copies existing secrets into incoming config wherever
-// the caller sent RedactedSecret back unchanged.
+// the caller sent RedactedSecret back unchanged AND the target host/endpoint
+// has not been swapped (preventing credential exfiltration to an attacker host).
 func PreserveRedactedSecrets(existing, incoming *Config) {
 	destByID := make(map[string]Destination, len(existing.Destinations))
 	for _, d := range existing.Destinations {
@@ -572,17 +626,42 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 			continue
 		}
 		if d.SMB != nil && prev.SMB != nil && d.SMB.Password == RedactedSecret {
-			d.SMB.Password = prev.SMB.Password
+			if sameTarget(d.SMB.Host, prev.SMB.Host) && d.SMB.Port == prev.SMB.Port && sameTarget(d.SMB.Share, prev.SMB.Share) {
+				d.SMB.Password = prev.SMB.Password
+			} else {
+				d.SMB.Password = ""
+			}
 		}
 		if d.SFTP != nil && prev.SFTP != nil {
+			prevPort := prev.SFTP.Port
+			if prevPort <= 0 {
+				prevPort = 22
+			}
+			curPort := d.SFTP.Port
+			if curPort <= 0 {
+				curPort = 22
+			}
+			sameHost := sameTarget(d.SFTP.Host, prev.SFTP.Host) && curPort == prevPort
 			if d.SFTP.Password == RedactedSecret {
-				d.SFTP.Password = prev.SFTP.Password
+				if sameHost {
+					d.SFTP.Password = prev.SFTP.Password
+				} else {
+					d.SFTP.Password = ""
+				}
 			}
 			if d.SFTP.KeyPEM == RedactedSecret {
-				d.SFTP.KeyPEM = prev.SFTP.KeyPEM
+				if sameHost {
+					d.SFTP.KeyPEM = prev.SFTP.KeyPEM
+				} else {
+					d.SFTP.KeyPEM = ""
+				}
 			}
 			if d.SFTP.Passphrase == RedactedSecret {
-				d.SFTP.Passphrase = prev.SFTP.Passphrase
+				if sameHost {
+					d.SFTP.Passphrase = prev.SFTP.Passphrase
+				} else {
+					d.SFTP.Passphrase = ""
+				}
 			}
 		}
 		if d.GDrive != nil && prev.GDrive != nil {
@@ -594,7 +673,27 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 			}
 		}
 		if d.S3 != nil && prev.S3 != nil && d.S3.SecretAccessKey == RedactedSecret {
-			d.S3.SecretAccessKey = prev.S3.SecretAccessKey
+			if sameTarget(d.S3.Endpoint, prev.S3.Endpoint) &&
+				sameTarget(d.S3.Provider, prev.S3.Provider) &&
+				sameTarget(d.S3.Region, prev.S3.Region) &&
+				sameTarget(d.S3.Bucket, prev.S3.Bucket) {
+				d.S3.SecretAccessKey = prev.S3.SecretAccessKey
+			} else {
+				d.S3.SecretAccessKey = ""
+			}
+		}
+		if d.CustomRclone != nil && prev.CustomRclone != nil && len(d.CustomRclone.Options) > 0 {
+			sameBackend := sameTarget(d.CustomRclone.BackendType, prev.CustomRclone.BackendType) &&
+				sameCustomRcloneEndpoint(d.CustomRclone.Options, prev.CustomRclone.Options)
+			for k, v := range d.CustomRclone.Options {
+				if v == RedactedSecret {
+					if sameBackend {
+						d.CustomRclone.Options[k] = prev.CustomRclone.Options[k]
+					} else {
+						d.CustomRclone.Options[k] = ""
+					}
+				}
+			}
 		}
 	}
 
@@ -609,11 +708,36 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 		if !ok {
 			continue
 		}
+		if n.WebhookURL == RedactedSecret {
+			if n.Type == prev.Type {
+				n.WebhookURL = prev.WebhookURL
+			} else {
+				n.WebhookURL = ""
+			}
+		}
+		sameEndpoint := n.Type == prev.Type && sameTarget(n.WebhookURL, prev.WebhookURL) && sameTarget(n.TopicURL, prev.TopicURL)
 		if n.BotToken == RedactedSecret {
-			n.BotToken = prev.BotToken
+			if n.Type == prev.Type {
+				n.BotToken = prev.BotToken
+			} else {
+				n.BotToken = ""
+			}
 		}
 		if n.AuthToken == RedactedSecret {
-			n.AuthToken = prev.AuthToken
+			if sameEndpoint {
+				n.AuthToken = prev.AuthToken
+			} else {
+				n.AuthToken = ""
+			}
+		}
+		for k, v := range n.Headers {
+			if v == RedactedSecret {
+				if sameEndpoint && prev.Headers != nil {
+					n.Headers[k] = prev.Headers[k]
+				} else {
+					n.Headers[k] = ""
+				}
+			}
 		}
 	}
 
@@ -628,10 +752,18 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 			continue
 		}
 		if ms.Audiobookshelf != nil && prev.Audiobookshelf != nil && ms.Audiobookshelf.APIKey == RedactedSecret {
-			ms.Audiobookshelf.APIKey = prev.Audiobookshelf.APIKey
+			if sameTarget(ms.Audiobookshelf.ServerURL, prev.Audiobookshelf.ServerURL) {
+				ms.Audiobookshelf.APIKey = prev.Audiobookshelf.APIKey
+			} else {
+				ms.Audiobookshelf.APIKey = ""
+			}
 		}
 		if ms.Subsonic != nil && prev.Subsonic != nil && ms.Subsonic.Password == RedactedSecret {
-			ms.Subsonic.Password = prev.Subsonic.Password
+			if sameTarget(ms.Subsonic.ServerURL, prev.Subsonic.ServerURL) {
+				ms.Subsonic.Password = prev.Subsonic.Password
+			} else {
+				ms.Subsonic.Password = ""
+			}
 		}
 	}
 	if incoming.WiFi.HotspotPassword == RedactedSecret {
@@ -751,5 +883,11 @@ func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	cleanup = false
+	if runtime.GOOS != "windows" {
+		if d, err := os.Open(dir); err == nil {
+			_ = d.Sync()
+			_ = d.Close()
+		}
+	}
 	return nil
 }

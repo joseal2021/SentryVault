@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,7 +88,11 @@ func (s *Syncer) syncAudiobookshelf(ctx context.Context, src config.MediaSource,
 			}
 			fname := NormalizeTeslaAudiobookFilename(sanitizeFilename(af.Metadata.Filename))
 			if fname == "" {
-				fname = fmt.Sprintf("%02d - %s.m4a", idx+1, title)
+				safeTitle := sanitizeSegment(title)
+				if safeTitle == "" {
+					safeTitle = "chapter"
+				}
+				fname = fmt.Sprintf("%02d - %s.m4a", idx+1, safeTitle)
 			}
 			dstPath := filepath.Join(bookDir, fname)
 
@@ -101,7 +106,7 @@ func (s *Syncer) syncAudiobookshelf(ctx context.Context, src config.MediaSource,
 				}
 			}
 
-			dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", baseURL, item.ID, af.Ino)
+			dlURL := fmt.Sprintf("%s/api/items/%s/file/%s", baseURL, url.PathEscape(item.ID), url.PathEscape(af.Ino))
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, dlURL, nil)
 			if err != nil {
 				res.Errors = append(res.Errors, err.Error())
@@ -145,7 +150,7 @@ func (s *Syncer) fetchABSItemIDs(ctx context.Context, baseURL string, cfg *confi
 				ID string `json:"id"`
 			} `json:"books"`
 		}
-		endpoint := fmt.Sprintf("%s/api/collections/%s", baseURL, strings.TrimSpace(cfg.CollectionID))
+		endpoint := fmt.Sprintf("%s/api/collections/%s", baseURL, url.PathEscape(strings.TrimSpace(cfg.CollectionID)))
 		if err := s.getABSJSON(ctx, endpoint, cfg.APIKey, &resp); err != nil {
 			return nil, err
 		}
@@ -165,7 +170,7 @@ func (s *Syncer) fetchABSItemIDs(ctx context.Context, baseURL string, cfg *confi
 			ID string `json:"id"`
 		} `json:"results"`
 	}
-	endpoint := fmt.Sprintf("%s/api/libraries/%s/items", baseURL, strings.TrimSpace(cfg.LibraryID))
+	endpoint := fmt.Sprintf("%s/api/libraries/%s/items", baseURL, url.PathEscape(strings.TrimSpace(cfg.LibraryID)))
 	if err := s.getABSJSON(ctx, endpoint, cfg.APIKey, &resp); err != nil {
 		return nil, err
 	}
@@ -178,13 +183,15 @@ func (s *Syncer) fetchABSItemIDs(ctx context.Context, baseURL string, cfg *confi
 
 func (s *Syncer) fetchABSItemDetail(ctx context.Context, baseURL, apiKey, itemID string) (absLibraryItem, error) {
 	var item absLibraryItem
-	endpoint := fmt.Sprintf("%s/api/items/%s", baseURL, itemID)
+	endpoint := fmt.Sprintf("%s/api/items/%s", baseURL, url.PathEscape(itemID))
 	err := s.getABSJSON(ctx, endpoint, apiKey, &item)
 	return item, err
 }
 
 func (s *Syncer) getABSJSON(ctx context.Context, endpoint, apiKey string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	apiCtx, cancel := context.WithTimeout(ctx, defaultAPIRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(apiCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
 	}

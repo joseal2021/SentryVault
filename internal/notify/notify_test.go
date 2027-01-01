@@ -100,4 +100,17 @@ func TestDispatchers(t *testing.T) {
 			t.Fatalf("unexpected webhook payload: %+v", received)
 		}
 	})
+
+	t.Run("ntfy RFC2047 UTF-8 And Newline Header Sanitization", func(t *testing.T) {
+		if got := encodeNtfyHeader("Plain ASCII Title"); got != "Plain ASCII Title" {
+			t.Fatalf("expected plain ASCII unchanged, got %q", got)
+		}
+		if got := encodeNtfyHeader("Line1\r\nLine2"); got != "Line1 Line2" {
+			t.Fatalf("expected newlines stripped, got %q", got)
+		}
+		gotUTF8 := encodeNtfyHeader("🚨 Sentry Event • München")
+		if !strings.HasPrefix(gotUTF8, "=?utf-8?q?") {
+			t.Fatalf("expected RFC 2047 Q-encoding for non-ASCII ntfy header, got %q", gotUTF8)
+		}
+	})
 }

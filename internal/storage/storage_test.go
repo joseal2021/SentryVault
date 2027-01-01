@@ -94,4 +94,7 @@ func TestScanTeslaCam(t *testing.T) {
 	if v, ok := ParseProcIOWriteBytes("rchar: 100\nwrite_bytes: 2048000\n"); !ok || v != 2048000 {
 		t.Fatalf("ParseProcIOWriteBytes failed: v=%d ok=%v", v, ok)
 	}
+	if v, ok := ParseProcIOWriteBytes("rchar: 100\nwchar: 8192000\nwrite_bytes: 0\n"); !ok || v != 8192000 {
+		t.Fatalf("ParseProcIOWriteBytes should detect immediate wchar writes: v=%d ok=%v", v, ok)
+	}
 }

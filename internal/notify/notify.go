@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -247,6 +248,26 @@ func (d *Dispatcher) sendTelegram(ctx context.Context, ch config.NotificationCha
 	return d.postJSON(ctx, base+"/sendMessage", payload, nil)
 }
 
+// encodeNtfyHeader sanitizes CR/LF and RFC 2047 Q-encodes non-ASCII text
+// so ntfy HTTP headers (Title, Message) handle UTF-8, accented letters, and emojis safely.
+func encodeNtfyHeader(val string) string {
+	clean := strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(val))
+	if clean == "" {
+		return ""
+	}
+	nonASCII := false
+	for i := 0; i < len(clean); i++ {
+		if clean[i] >= 0x80 || clean[i] < 0x20 {
+			nonASCII = true
+			break
+		}
+	}
+	if !nonASCII {
+		return clean
+	}
+	return mime.QEncoding.Encode("utf-8", clean)
+}
+
 func (d *Dispatcher) sendNtfy(ctx context.Context, ch config.NotificationChannel, p Payload) error {
 	var bodyReader io.Reader = strings.NewReader(p.Message)
 	method := http.MethodPost
@@ -265,10 +286,10 @@ func (d *Dispatcher) sendNtfy(ctx context.Context, ch config.NotificationChannel
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Title", p.Title)
+	req.Header.Set("Title", encodeNtfyHeader(p.Title))
 	if attachThumb {
 		req.Header.Set("Filename", "thumb.png")
-		req.Header.Set("Message", p.Message)
+		req.Header.Set("Message", encodeNtfyHeader(p.Message))
 	}
 	switch p.Kind {
 	case KindSentryEvent:

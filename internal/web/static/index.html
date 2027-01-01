@@ -63,9 +63,13 @@
       --hover-bg: rgba(82, 102, 235, 0.06);
       --input-bg: var(--surface);
       --input-border: rgba(40, 37, 59, 0.14);
+      --border: rgba(40, 37, 59, 0.14);
       --divider: rgba(195, 195, 204, 0.55);
       --text: var(--ink);
       --muted: var(--ink-secondary);
+      --ok: #15803d;
+      --warn: #b45309;
+      --danger: #dc2626;
       --shadow-card: 0 1px 2px rgba(40, 37, 59, 0.03), 0 6px 20px rgba(40, 37, 59, 0.045);
       --shadow-modal: 0 24px 60px rgba(40, 37, 59, 0.18);
 
@@ -76,14 +80,14 @@
 
       --pill-bg: rgba(82, 102, 235, 0.08);
       --pill-text: var(--ink-secondary);
-      --pill-ok-bg: rgba(82, 102, 235, 0.12);
-      --pill-ok-text: #3547b8;
-      --pill-warn-bg: rgba(112, 115, 147, 0.14);
-      --pill-warn-text: var(--ink);
-      --pill-err-bg: rgba(196, 69, 105, 0.12);
-      --pill-err-text: #a83254;
+      --pill-ok-bg: rgba(22, 163, 74, 0.13);
+      --pill-ok-text: #15803d;
+      --pill-warn-bg: rgba(217, 119, 6, 0.14);
+      --pill-warn-text: #92400e;
+      --pill-err-bg: rgba(220, 38, 38, 0.12);
+      --pill-err-text: #b91c1c;
       --pill-accent-bg: rgba(82, 102, 235, 0.15);
-      --pill-accent-text: #4255d8;
+      --pill-accent-text: #3747c2;
 
       --seg-bg: rgba(40, 37, 59, 0.06);
       --seg-active: var(--surface);
@@ -102,9 +106,13 @@
       --hover-bg: rgba(175, 178, 206, 0.07);
       --input-bg: #15151f;
       --input-border: rgba(195, 195, 204, 0.16);
+      --border: rgba(195, 195, 204, 0.16);
       --divider: rgba(112, 112, 125, 0.24);
       --text: var(--on-dark);
       --muted: var(--fog);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #f87171;
       --shadow-card: none;
       --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.55);
 
@@ -656,6 +664,26 @@
     .ms-pl-card .icon-btn:hover { background: #242427; color: #ffffff; }
     .ms-pl-card .pl-pill { background: #242427; color: #e4e4e7; }
     .ms-pl-card .pl-pill.active { background: #ffffff; color: #09090b; font-weight: 600; }
+
+    /* Keep pills and code chips crisp inside dark media/dashcam studios even in Light Mode */
+    .ms-studio .pill, .ms-pl-card .pill, .cam-studio .pill, .clips-card .pill {
+      background: rgba(255, 255, 255, 0.11); color: #e4e4e7;
+    }
+    .ms-studio .pill.ok, .ms-pl-card .pill.ok, .cam-studio .pill.ok, .clips-card .pill.ok {
+      background: rgba(30, 215, 96, 0.18); color: #4ade80;
+    }
+    .ms-studio .pill.warn, .ms-pl-card .pill.warn, .cam-studio .pill.warn, .clips-card .pill.warn {
+      background: rgba(245, 158, 11, 0.20); color: #fbbf24;
+    }
+    .ms-studio .pill.danger, .ms-pl-card .pill.danger, .cam-studio .pill.danger, .clips-card .pill.danger {
+      background: rgba(239, 68, 68, 0.22); color: #fca5a5;
+    }
+    .ms-studio .pill.accent, .ms-pl-card .pill.accent, .cam-studio .pill.accent, .clips-card .pill.accent {
+      background: rgba(82, 102, 235, 0.30); color: #c7d2fe;
+    }
+    .ms-studio code, .ms-pl-card code, .cam-studio code, .clips-card code {
+      background: rgba(255, 255, 255, 0.10); color: #e4e4e7;
+    }
 
     /* Mini Audio Preview Player & Track Play Button */
     .ms-play-btn {
@@ -2404,7 +2432,11 @@
     function openModal(id) { document.getElementById(id).classList.add("open"); }
     function closeModal(id) { document.getElementById(id).classList.remove("open"); }
     document.addEventListener("keydown", e => {
-      if (e.key === "Escape") document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
+      if (e.key === "Escape") {
+        document.querySelectorAll(".modal-backdrop.open").forEach(m => {
+          if (m.id !== "modal-lock") m.classList.remove("open");
+        });
+      }
     });
 
     // ─── Navigation ───
@@ -2457,7 +2489,18 @@
       clearTimeout(t._timer);
       t._timer = setTimeout(() => t.style.display = "none", 3200);
     }
-    function escapeHtml(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g,"&amp;")
+        .replace(/</g,"&lt;")
+        .replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;")
+        .replace(/'/g,"&#39;");
+    }
+    function safeMediaUrl(u) {
+      const s = String(u ?? "").trim();
+      return /^(https?:\/\/|\/)/i.test(s) ? s : "";
+    }
     function fmtBytes(b) {
       if (!b || b <= 0) return "0 B";
       const u = ["B","KB","MB","GB","TB"]; let i = 0, v = b;
@@ -2486,6 +2529,7 @@
 
     function showLockScreen() {
       dashboardLocked = true;
+      if (typeof pollTimer !== "undefined") clearTimeout(pollTimer);
       document.getElementById("lockErr").textContent = "";
       document.getElementById("modal-lock").classList.add("open");
       setTimeout(() => document.getElementById("lock_pass")?.focus(), 50);
@@ -2524,12 +2568,13 @@
         hideLockScreen();
         renderAuthUI(true);
         await Promise.all([loadConfig(), loadStatus(), loadRuns()]);
+        scheduleNextPoll();
         showToast("Dashboard unlocked");
       } catch (e) { errEl.textContent = e.message; }
     }
     async function logoutDashboard() {
       try { await api("/api/auth/logout", { method: "POST" }); } catch {}
-      showLockScreen();
+      location.reload();
     }
     async function saveDashboardAuth(enable) {
       const cur = document.getElementById("auth_cur").value;
@@ -2682,15 +2727,19 @@
       } catch (e) { console.error(e); }
     }
 
-    async function loadRuns() {
+    let lastRunsSig = "";
+    async function loadRuns(isPoll) {
       const runs = await api("/api/runs");
+      const sig = JSON.stringify(runs);
+      if (isPoll && sig === lastRunsSig) return;
+      lastRunsSig = sig;
       const tb = document.getElementById("runsBody");
       tb.innerHTML = runs.length ? runs.map(r => `<tr>
-        <td data-label="Started">${fmtTime(r.started_at)}</td>
-        <td data-label="Trigger"><span class="pill">${r.trigger}</span></td>
-        <td data-label="Status"><span class="pill ${r.status==='success'?'ok':r.status==='partial'?'warn':'danger'}">${r.status}</span></td>
-        <td data-label="Synced">${r.events_synced} (${fmtBytes(r.bytes_uploaded)})</td>
-        <td data-label="Pruned">${r.events_pruned} (${fmtBytes(r.bytes_pruned)})</td>
+        <td data-label="Started">${escapeHtml(fmtTime(r.started_at))}</td>
+        <td data-label="Trigger"><span class="pill">${escapeHtml(r.trigger)}</span></td>
+        <td data-label="Status"><span class="pill ${r.status==='success'?'ok':r.status==='partial'?'warn':'danger'}">${escapeHtml(r.status)}</span></td>
+        <td data-label="Synced">${Number(r.events_synced)||0} (${fmtBytes(r.bytes_uploaded)})</td>
+        <td data-label="Pruned">${Number(r.events_pruned)||0} (${fmtBytes(r.bytes_pruned)})</td>
         <td data-label="Notes" class="sub">${escapeHtml(r.error || "OK")}</td>
       </tr>`).join("") : '<tr><td colspan="6" class="sub">No sync runs yet.</td></tr>';
     }
@@ -2852,19 +2901,34 @@
       const recent = getRecentSearches();
       const rWrap = document.getElementById("msRecentWrap"), rList = document.getElementById("msRecentList");
       if (rWrap && rList) {
+        if (!rList.dataset.wired) {
+          rList.dataset.wired = "1";
+          rList.addEventListener("click", ev => {
+            const delBtn = ev.target.closest("[data-del-q]");
+            if (delBtn) { removeRecentSearch(delBtn.dataset.delQ, ev); return; }
+            const row = ev.target.closest("[data-run-q]");
+            if (row) runQuickMusicSearch(row.dataset.runQ);
+          });
+        }
         rWrap.style.display = recent.length ? "block" : "none";
-        rList.innerHTML = recent.map(q => `<div class="ms-recent-row" onclick='runQuickMusicSearch(${JSON.stringify(q)})'>
+        rList.innerHTML = recent.map(q => `<div class="ms-recent-row" data-run-q="${escapeHtml(q)}">
           <div class="ms-recent-left">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
             <span>${escapeHtml(q)}</span>
           </div>
-          <button type="button" class="ms-recent-del" title="Remove" onclick='removeRecentSearch(${JSON.stringify(q)}, event)'>&times;</button>
+          <button type="button" class="ms-recent-del" title="Remove" data-del-q="${escapeHtml(q)}">&times;</button>
         </div>`).join("");
       }
       const grid = document.getElementById("msMoodGrid");
       if (grid && !grid.dataset.ready) {
         grid.dataset.ready = "1";
-        grid.innerHTML = MS_MOODS.map(m => `<button type="button" class="ms-mood-tile" style="background:${m.bg}" onclick='runQuickMusicSearch(${JSON.stringify(m.q)})'>
+        grid.addEventListener("click", ev => {
+          const tile = ev.target.closest("[data-mood-idx]");
+          if (!tile) return;
+          const m = MS_MOODS[Number(tile.dataset.moodIdx)];
+          if (m) runQuickMusicSearch(m.q);
+        });
+        grid.innerHTML = MS_MOODS.map((m, idx) => `<button type="button" class="ms-mood-tile" style="background:${m.bg}" data-mood-idx="${idx}">
           <div class="ms-mood-label">${escapeHtml(m.label)}</div>
           <div class="ms-mood-sub">${escapeHtml(m.sub)}</div>
           <div class="ms-mood-art">${m.glyph}</div>
@@ -2939,9 +3003,10 @@
     function renderMusicTrackRow(r, i, addedSet) {
       const isAdded = addedSet.has(r.video_id);
       const albumPart = r.album && r.album.toLowerCase() !== (r.title || "").toLowerCase() ? `<span>•</span><span>${escapeHtml(r.album)}</span>` : "";
+      const thumb = safeMediaUrl(r.thumbnail);
       return `<div class="ms-track ${i === msKbIndex ? 'kb-active' : ''}" data-ms-idx="${i}">
         <div class="ms-art-wrap">
-          ${r.thumbnail ? `<img src="${escapeHtml(r.thumbnail)}" alt="" loading="lazy" />` : ''}
+          ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
           <div class="ms-art-scrim">${ICON_PLAY}</div>
         </div>
         <div class="ms-tmeta">
@@ -2963,6 +3028,7 @@
 
       // Update subtle ambient glow hue based on first result title hash
       const top = results[0];
+      const topThumb = safeMediaUrl(top.thumbnail);
       const topAdded = addedSet.has(top.video_id);
       const topSongs = results.slice(1, 5);
       const restSongs = results.slice(5);
@@ -2973,7 +3039,7 @@
             <div class="ms-top-col">
               <div class="ms-sec-title">Top result</div>
               <div class="ms-top-card ${msKbIndex === 0 ? 'kb-active' : ''}" data-ms-idx="0">
-                ${top.thumbnail ? `<img class="ms-top-art" src="${escapeHtml(top.thumbnail)}" alt="" />` : '<div class="ms-top-art"></div>'}
+                ${topThumb ? `<img class="ms-top-art" src="${escapeHtml(topThumb)}" alt="" />` : '<div class="ms-top-art"></div>'}
                 <div class="ms-top-title" title="${escapeHtml(top.title)}">${escapeHtml(top.title)}</div>
                 <div class="ms-top-sub"><span class="ms-top-badge">${top.is_music_only ? 'Studio Song' : 'Track'}</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
                 <div class="ms-top-actions">
@@ -3018,18 +3084,25 @@
       }
     });
 
-    async function loadYTPlaylists() {
+    let lastYTSig = "";
+    async function loadYTPlaylists(isPoll) {
       try {
+        if (isPoll && hasOpenModal()) return;
         renderMusicZeroState();
         const d = await api("/api/media/yt/playlists");
+        const sig = JSON.stringify(d);
+        if (isPoll && sig === lastYTSig) return;
+        lastYTSig = sig;
         ytPlaylists = d.playlists || [];
         ytGrabPaused = !!d.paused;
         document.getElementById("ytPauseBtn").textContent = ytGrabPaused ? "Resume Queue" : "Pause Queue";
         if (!activePlaylistId || !ytPlaylists.some(p => p.id === activePlaylistId)) activePlaylistId = ytPlaylists[0]?.id || null;
 
         const sel = document.getElementById("ytTargetPlaylist");
-        const prev = sel.value || activePlaylistId;
-        sel.innerHTML = ytPlaylists.map(p => `<option value="${p.id}" ${p.id===prev?'selected':''}>To: ${escapeHtml(p.name)}</option>`).join("") || '<option value="">No playlist</option>';
+        if (document.activeElement !== sel) {
+          const prev = sel.value || activePlaylistId;
+          sel.innerHTML = ytPlaylists.map(p => `<option value="${escapeHtml(p.id)}" ${p.id===prev?'selected':''}>To: ${escapeHtml(p.name)}</option>`).join("") || '<option value="">No playlist</option>';
+        }
         renderYTPlaylists();
         if (lastYTSearchResults.length) renderMusicSearchResults(lastYTSearchResults);
       } catch (e) {}
@@ -3039,16 +3112,45 @@
       const tabs = document.getElementById("plTabs");
       const header = document.getElementById("plHeader");
       const tracksBox = document.getElementById("plTracks");
+      if (!tabs.dataset.wired) {
+        tabs.dataset.wired = "1";
+        tabs.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-pl-select]");
+          if (btn) selectYTPlaylist(btn.dataset.plSelect);
+        });
+      }
+      if (!header.dataset.wired) {
+        header.dataset.wired = "1";
+        header.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-pl-delete]");
+          if (btn) deleteYTPlaylist(btn.dataset.plDelete);
+        });
+      }
+      if (!tracksBox.dataset.wired) {
+        tracksBox.dataset.wired = "1";
+        tracksBox.addEventListener("click", ev => {
+          const el = ev.target.closest("[data-yt-action]");
+          if (!el) return;
+          const plId = el.dataset.plId, vid = el.dataset.vid, act = el.dataset.ytAction;
+          const pl = ytPlaylists.find(p => p.id === plId);
+          const tr = pl?.tracks?.find(t => t.video_id === vid);
+          if (act === "play" && tr) playDownloadedTrack(pl.id, tr.video_id, tr.title, tr.artist || "YouTube Music", safeMediaUrl(tr.thumbnail));
+          else if (act === "edit" && tr) openEditTagModal(pl.id, tr.video_id, tr.title, tr.artist || "");
+          else if (act === "retry") retryYTTrack(plId, vid);
+          else if (act === "remove") removeYTTrack(plId, vid);
+        });
+      }
+
       if (!ytPlaylists.length) {
         tabs.innerHTML = ""; header.innerHTML = "";
         tracksBox.innerHTML = '<div class="empty-state" style="color:#a1a1aa">Create a car playlist to start grabbing songs from YouTube.</div>';
         return;
       }
-      tabs.innerHTML = ytPlaylists.map(p => `<button class="pl-pill ${p.id===activePlaylistId?'active':''}" onclick="selectYTPlaylist('${p.id}')">${escapeHtml(p.name)} · ${(p.tracks||[]).length}</button>`).join("");
+      tabs.innerHTML = ytPlaylists.map(p => `<button class="pl-pill ${p.id===activePlaylistId?'active':''}" data-pl-select="${escapeHtml(p.id)}">${escapeHtml(p.name)} · ${(p.tracks||[]).length}</button>`).join("");
       const pl = ytPlaylists.find(p => p.id === activePlaylistId) || ytPlaylists[0];
       header.innerHTML = `
-        <div class="sub" style="margin:0"><code>/Playlists/${escapeHtml(pl.name)}/</code> · ${(pl.audio_format||"mp3").toUpperCase()} ${pl.audio_quality||"192K"}${pl.auto_watch_url ? ' · <span class="pill accent">Auto-Watching YT</span>' : ''}</div>
-        <button class="icon-btn danger" title="Delete Playlist" onclick="deleteYTPlaylist('${pl.id}')">${ICON_TRASH}</button>`;
+        <div class="sub" style="margin:0"><code>/Playlists/${escapeHtml(pl.name)}/</code> · ${escapeHtml((pl.audio_format||"mp3").toUpperCase())} ${escapeHtml(pl.audio_quality||"192K")}${pl.auto_watch_url ? ' · <span class="pill accent">Auto-Watching YT</span>' : ''}</div>
+        <button class="icon-btn danger" title="Delete Playlist" data-pl-delete="${escapeHtml(pl.id)}">${ICON_TRASH}</button>`;
 
       const tracks = pl.tracks || [];
       if (!tracks.length) {
@@ -3060,6 +3162,8 @@
         const key = `${pl.id}:${tr.video_id}`;
         const canPlay = (tr.status === "ready" || tr.status === "synced") && !!tr.file_rel_path;
         const isPlaying = playingTrackKey === key && audioEl && !audioEl.paused;
+        const thumb = safeMediaUrl(tr.thumbnail);
+        const idAttrs = `data-pl-id="${escapeHtml(pl.id)}" data-vid="${escapeHtml(tr.video_id)}"`;
 
         let badge = '<span class="pill warn">Queued</span>';
         if (tr.status === "downloading") {
@@ -3069,10 +3173,9 @@
         else if (tr.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (tr.status === "error") badge = `<span class="pill danger" title="${escapeHtml(tr.error||"")}">Failed</span>`;
 
-        const playArgs = `${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"YouTube Music")},${JSON.stringify(tr.thumbnail||"")}`;
         return `<div class="ms-track">
-          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" onclick='playDownloadedTrack(${playArgs})'` : ""}>
-            ${tr.thumbnail ? `<img src="${escapeHtml(tr.thumbnail)}" alt="" loading="lazy" />` : ''}
+          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" data-yt-action="play" ${idAttrs}` : ""}>
+            ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
             ${canPlay ? `<div class="ms-art-scrim" style="${isPlaying ? 'opacity:1' : ''}">${isPlaying ? ICON_PAUSE : ICON_PLAY}</div>` : ''}
           </div>
           <div class="ms-tmeta">
@@ -3080,10 +3183,10 @@
             <div class="ms-tsub"><span>${escapeHtml(tr.artist || "YouTube")}</span>${tr.error ? `<span>•</span><span style="color:#f87171">${escapeHtml(tr.error)}</span>` : ""}</div>
           </div>
           <div class="ms-dur">${fmtSec(tr.duration_sec)}</div>
-          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Play preview'}" onclick='playDownloadedTrack(${playArgs})'>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
-          <button class="icon-btn" title="Edit Song Title & Artist" onclick='openEditTagModal(${JSON.stringify(pl.id)},${JSON.stringify(tr.video_id)},${JSON.stringify(tr.title)},${JSON.stringify(tr.artist||"")})'>${ICON_EDIT}</button>
-          ${tr.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryYTTrack('${pl.id}','${tr.video_id}')">${ICON_RETRY}</button>` : ""}
-          <button class="icon-btn danger" title="Remove" onclick="removeYTTrack('${pl.id}','${tr.video_id}')">${ICON_TRASH}</button>
+          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Play preview'}" data-yt-action="play" ${idAttrs}>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
+          <button class="icon-btn" title="Edit Song Title & Artist" data-yt-action="edit" ${idAttrs}>${ICON_EDIT}</button>
+          ${tr.status === "error" ? `<button class="icon-btn" title="Retry" data-yt-action="retry" ${idAttrs}>${ICON_RETRY}</button>` : ""}
+          <button class="icon-btn danger" title="Remove" data-yt-action="remove" ${idAttrs}>${ICON_TRASH}</button>
         </div>`;
       }).join("");
     }
@@ -3337,21 +3440,30 @@
       for (const b of absQueueBooks) map.set(b.item_id, b);
       return map;
     }
-    async function loadABSState() {
+    let lastABSSig = "";
+    async function loadABSState(isPoll) {
       try {
+        if (isPoll && hasOpenModal()) return;
         const d = await api("/api/media/abs/state");
+        const sig = JSON.stringify(d);
+        if (isPoll && sig === lastABSSig) return;
+        lastABSSig = sig;
         absConn = d.connection || {};
         absQueueBooks = d.books || [];
+        const rulesEl = document.getElementById("absRulesDrawer");
+        const editingRules = rulesEl && rulesEl.contains(document.activeElement);
         if (!document.getElementById("abs_url").value && absConn.server_url) document.getElementById("abs_url").value = absConn.server_url;
         if (!document.getElementById("abs_token").value && absConn.api_key) document.getElementById("abs_token").value = absConn.api_key;
-        document.getElementById("abs_auto_inprog").checked = !!absConn.auto_grab_in_progress;
-        document.getElementById("abs_auto_col").checked = !!absConn.auto_grab_collection;
-        document.getElementById("abs_split_ch").checked = absConn.split_chapters !== false;
-        const layout = absConn.folder_layout === "author" ? "author" : "series";
-        document.getElementById("abs_layout").value = layout;
-        document.getElementById("absLayoutHint").innerHTML = layout === "author"
-          ? "<code>/Audiobooks/Author/Series/01 - Book/</code>"
-          : "<code>/Audiobooks/Series/01 - Book/</code>";
+        if (!editingRules) {
+          document.getElementById("abs_auto_inprog").checked = !!absConn.auto_grab_in_progress;
+          document.getElementById("abs_auto_col").checked = !!absConn.auto_grab_collection;
+          document.getElementById("abs_split_ch").checked = absConn.split_chapters !== false;
+          const layout = absConn.folder_layout === "author" ? "author" : "series";
+          document.getElementById("abs_layout").value = layout;
+          document.getElementById("absLayoutHint").innerHTML = layout === "author"
+            ? "<code>/Audiobooks/Author/Series/01 - Book/</code>"
+            : "<code>/Audiobooks/Series/01 - Book/</code>";
+        }
 
         if (absConn.server_url) {
           document.getElementById("absConnTitle").textContent = "Audiobookshelf Connected";
@@ -3405,8 +3517,23 @@
       finally { if (btn) { btn.disabled = false; btn.textContent = "Organize Folders"; } }
     }
 
+    let absQueuedBooks = [];
     function renderABSQueue(books) {
+      absQueuedBooks = books || [];
       const box = document.getElementById("absQueueList");
+      if (!box.dataset.wired) {
+        box.dataset.wired = "1";
+        box.addEventListener("click", ev => {
+          const el = ev.target.closest("[data-abs-action]");
+          if (!el) return;
+          const id = el.dataset.bookId, act = el.dataset.absAction;
+          const b = absQueuedBooks.find(x => x.item_id === id);
+          if (act === "play" && b) playDownloadedBook(b.item_id, b.title, b.author || "Audiobook");
+          else if (act === "edit" && b) openEditABSSeriesModal(b.item_id, b.title, b.series || "", b.series_seq || "");
+          else if (act === "retry") retryABSBook(id);
+          else if (act === "remove") removeABSBook(id);
+        });
+      }
       if (!books.length) { box.innerHTML = '<div class="empty-state" style="color:#a1a1aa">No audiobooks queued yet.</div>'; return; }
       const audioEl = document.getElementById("absAudioEl");
 
@@ -3426,6 +3553,7 @@
       const renderRow = b => {
         const canPlay = (b.status === "ready" || b.status === "synced") && !!b.folder_rel;
         const isPlaying = absPlayingBookId === b.item_id && audioEl && !audioEl.paused;
+        const idAttr = `data-book-id="${escapeHtml(b.item_id)}"`;
 
         let badge = '<span class="pill warn">Queued</span>';
         if (b.status === "downloading") {
@@ -3435,22 +3563,20 @@
         else if (b.status === "synced") badge = '<span class="pill ok" style="background:rgba(30,215,96,0.16);color:#1ed760">In Car</span>';
         else if (b.status === "error") badge = `<span class="pill danger" title="${escapeHtml(b.error||"")}">Failed</span>`;
 
-        const playArgs = `${JSON.stringify(b.item_id)},${JSON.stringify(b.title)},${JSON.stringify(b.author||"Audiobook")}`;
-        const editArgs = `${JSON.stringify(b.item_id)},${JSON.stringify(b.title)},${JSON.stringify(b.series||"")},${JSON.stringify(b.series_seq||"")}`;
         const seqPart = b.series_seq ? `<span>#${escapeHtml(b.series_seq)}</span><span>•</span>` : "";
         return `<div class="ms-track">
-          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" onclick='playDownloadedBook(${playArgs})'` : ""}>
+          <div class="ms-art-wrap" ${canPlay ? `style="cursor:pointer" data-abs-action="play" ${idAttr}` : ""}>
             <img src="/api/media/abs/cover?id=${encodeURIComponent(b.item_id)}" alt="" loading="lazy" onerror="this.style.display='none'" />
             ${canPlay ? `<div class="ms-art-scrim" style="${isPlaying ? 'opacity:1' : ''}">${isPlaying ? ICON_PAUSE : ICON_PLAY}</div>` : ''}
           </div>
           <div class="ms-tmeta">
             <div class="ms-ttitle ${isPlaying ? 'added' : ''}" title="${escapeHtml(b.title)}">${escapeHtml(b.title)}</div>
-            <div class="ms-tsub">${seqPart}<span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${b.num_files} ch</span>` : ""}</div>
+            <div class="ms-tsub">${seqPart}<span>${escapeHtml(b.author || "Unknown")}</span>${b.duration_sec ? `<span>•</span><span>${fmtHours(b.duration_sec)}</span>` : ""}${b.num_files > 1 ? `<span>•</span><span>${Number(b.num_files)||0} ch</span>` : ""}</div>
           </div>
-          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Listen'}" onclick='playDownloadedBook(${playArgs})'>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
-          <button class="icon-btn" title="Change Series Folder" onclick='openEditABSSeriesModal(${editArgs})'>${ICON_EDIT}</button>
-          ${b.status === "error" ? `<button class="icon-btn" title="Retry" onclick="retryABSBook('${b.item_id}')">${ICON_RETRY}</button>` : ""}
-          <button class="icon-btn danger" title="Remove" onclick="removeABSBook('${b.item_id}')">${ICON_TRASH}</button>
+          ${canPlay ? `<button type="button" class="ms-play-btn ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Pause' : 'Listen'}" data-abs-action="play" ${idAttr}>${isPlaying ? ICON_PAUSE : ICON_PLAY}</button>` : badge}
+          <button class="icon-btn" title="Change Series Folder" data-abs-action="edit" ${idAttr}>${ICON_EDIT}</button>
+          ${b.status === "error" ? `<button class="icon-btn" title="Retry" data-abs-action="retry" ${idAttr}>${ICON_RETRY}</button>` : ""}
+          <button class="icon-btn danger" title="Remove" data-abs-action="remove" ${idAttr}>${ICON_TRASH}</button>
         </div>`;
       };
 
@@ -3652,15 +3778,25 @@
 
     function renderDestinations() {
       const dests = currentConfig.destinations || [];
-      document.getElementById("destList").innerHTML = dests.length ? dests.map(d => `
+      const el = document.getElementById("destList");
+      if (!el.dataset.wired) {
+        el.dataset.wired = "1";
+        el.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-dest-act]");
+          if (!btn) return;
+          if (btn.dataset.destAct === "edit") openDestModal(btn.dataset.destId);
+          else if (btn.dataset.destAct === "del") deleteDestination(btn.dataset.destId);
+        });
+      }
+      el.innerHTML = dests.length ? dests.map(d => `
         <div class="list-row">
           <div class="meta-col">
-            <div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(d.name)}</span><span class="pill accent">${d.type.toUpperCase()}</span>${d.enabled?'<span class="pill ok">Active</span>':'<span class="pill warn">Off</span>'}</div>
-            <div class="meta-sub">${escapeHtml(d.remote_path || "/")} · ${(d.folders?.length ? d.folders : currentConfig.sync.default_folders).join(", ")}</div>
+            <div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(d.name)}</span><span class="pill accent">${escapeHtml(String(d.type||"").toUpperCase())}</span>${d.enabled?'<span class="pill ok">Active</span>':'<span class="pill warn">Off</span>'}</div>
+            <div class="meta-sub">${escapeHtml(d.remote_path || "/")} · ${escapeHtml((d.folders?.length ? d.folders : currentConfig.sync.default_folders).join(", "))}</div>
           </div>
           <div class="row" style="gap:4px">
-            <button class="icon-btn" title="Edit" onclick="openDestModal('${d.id}')">${ICON_EDIT}</button>
-            <button class="icon-btn danger" title="Delete" onclick="deleteDestination('${d.id}')">${ICON_TRASH}</button>
+            <button class="icon-btn" title="Edit" data-dest-act="edit" data-dest-id="${escapeHtml(d.id)}">${ICON_EDIT}</button>
+            <button class="icon-btn danger" title="Delete" data-dest-act="del" data-dest-id="${escapeHtml(d.id)}">${ICON_TRASH}</button>
           </div>
         </div>`).join("") : '<div class="empty-state">No backup destinations configured yet.</div>';
     }
@@ -3681,11 +3817,11 @@
     }
     function renderDestTypeFields(ex) {
       const t = document.getElementById("d_type").value, box = document.getElementById("destTypeFields");
-      if (t === "smb") { const s = ex?.smb || {}; box.innerHTML = `<div class="form-grid"><div><label>Host / IP</label><input id="f_host" value="${s.host||''}" /></div><div><label>Share</label><input id="f_share" value="${s.share||''}" /></div><div><label>Username</label><input id="f_user" value="${s.username||''}" /></div><div><label>Password</label><input id="f_pass" type="password" value="${s.password||''}" /></div><div><label>Domain</label><input id="f_domain" value="${s.domain||''}" /></div></div>`; }
-      else if (t === "sftp") { const s = ex?.sftp || {}; box.innerHTML = `<div class="form-grid"><div><label>Host</label><input id="f_host" value="${s.host||''}" /></div><div><label>Port</label><input id="f_port" type="number" value="${s.port||22}" /></div><div><label>Username</label><input id="f_user" value="${s.username||''}" /></div><div><label>Password</label><input id="f_pass" type="password" value="${s.password||''}" /></div></div><div style="margin-top:10px"><label>SSH Private Key PEM</label><textarea id="f_keypem">${s.key_pem||''}</textarea></div>`; }
-      else if (t === "gdrive") { const g = ex?.gdrive || {}; box.innerHTML = `<div class="sub" style="margin-bottom:8px">Run <code>rclone authorize "drive"</code> on your PC and paste the token JSON below.</div><div><label>OAuth Token JSON</label><textarea id="f_token">${g.token_json||''}</textarea></div><div class="form-grid" style="margin-top:10px"><div><label>Root Folder ID</label><input id="f_root_id" value="${g.root_folder_id||''}" /></div><div><label>Client ID</label><input id="f_cid" value="${g.client_id||''}" /></div><div><label>Client Secret</label><input id="f_csec" type="password" value="${g.client_secret||''}" /></div></div>`; }
-      else if (t === "s3") { const s = ex?.s3 || {}; box.innerHTML = `<div class="form-grid"><div><label>Provider</label><select id="f_provider">${["AWS","Cloudflare","Backblaze","Minio","Other"].map(p=>`<option ${s.provider===p?'selected':''}>${p}</option>`).join("")}</select></div><div><label>Bucket</label><input id="f_bucket" value="${s.bucket||''}" /></div><div><label>Region</label><input id="f_region" value="${s.region||''}" /></div><div><label>Endpoint</label><input id="f_endpoint" value="${s.endpoint||''}" /></div><div><label>Access Key</label><input id="f_ak" value="${s.access_key_id||''}" /></div><div><label>Secret Key</label><input id="f_sk" type="password" value="${s.secret_access_key||''}" /></div></div>`; }
-      else { const r = ex?.custom_rclone || { backend_type: "", options: {} }; const kv = Object.entries(r.options||{}).map(([k,v])=>`${k}=${v}`).join("\n"); box.innerHTML = `<div><label>Backend Type</label><input id="f_rtype" value="${r.backend_type||''}" /></div><div style="margin-top:10px"><label>Options (key=value per line)</label><textarea id="f_ropts">${kv}</textarea></div>`; }
+      if (t === "smb") { const s = ex?.smb || {}; box.innerHTML = `<div class="form-grid"><div><label>Host / IP</label><input id="f_host" value="${escapeHtml(s.host||'')}" /></div><div><label>Share</label><input id="f_share" value="${escapeHtml(s.share||'')}" /></div><div><label>Username</label><input id="f_user" value="${escapeHtml(s.username||'')}" /></div><div><label>Password</label><input id="f_pass" type="password" value="${escapeHtml(s.password||'')}" /></div><div><label>Domain</label><input id="f_domain" value="${escapeHtml(s.domain||'')}" /></div></div>`; }
+      else if (t === "sftp") { const s = ex?.sftp || {}; box.innerHTML = `<div class="form-grid"><div><label>Host</label><input id="f_host" value="${escapeHtml(s.host||'')}" /></div><div><label>Port</label><input id="f_port" type="number" value="${escapeHtml(s.port||22)}" /></div><div><label>Username</label><input id="f_user" value="${escapeHtml(s.username||'')}" /></div><div><label>Password</label><input id="f_pass" type="password" value="${escapeHtml(s.password||'')}" /></div></div><div style="margin-top:10px"><label>SSH Private Key PEM</label><textarea id="f_keypem">${escapeHtml(s.key_pem||'')}</textarea></div>`; }
+      else if (t === "gdrive") { const g = ex?.gdrive || {}; box.innerHTML = `<div class="sub" style="margin-bottom:8px">Run <code>rclone authorize "drive"</code> on your PC and paste the token JSON below.</div><div><label>OAuth Token JSON</label><textarea id="f_token">${escapeHtml(g.token_json||'')}</textarea></div><div class="form-grid" style="margin-top:10px"><div><label>Root Folder ID</label><input id="f_root_id" value="${escapeHtml(g.root_folder_id||'')}" /></div><div><label>Client ID</label><input id="f_cid" value="${escapeHtml(g.client_id||'')}" /></div><div><label>Client Secret</label><input id="f_csec" type="password" value="${escapeHtml(g.client_secret||'')}" /></div></div>`; }
+      else if (t === "s3") { const s = ex?.s3 || {}; box.innerHTML = `<div class="form-grid"><div><label>Provider</label><select id="f_provider">${["AWS","Cloudflare","Backblaze","Minio","Other"].map(p=>`<option ${s.provider===p?'selected':''}>${p}</option>`).join("")}</select></div><div><label>Bucket</label><input id="f_bucket" value="${escapeHtml(s.bucket||'')}" /></div><div><label>Region</label><input id="f_region" value="${escapeHtml(s.region||'')}" /></div><div><label>Endpoint</label><input id="f_endpoint" value="${escapeHtml(s.endpoint||'')}" /></div><div><label>Access Key</label><input id="f_ak" value="${escapeHtml(s.access_key_id||'')}" /></div><div><label>Secret Key</label><input id="f_sk" type="password" value="${escapeHtml(s.secret_access_key||'')}" /></div></div>`; }
+      else { const r = ex?.custom_rclone || { backend_type: "", options: {} }; const kv = Object.entries(r.options||{}).map(([k,v])=>`${k}=${v}`).join("\n"); box.innerHTML = `<div><label>Backend Type</label><input id="f_rtype" value="${escapeHtml(r.backend_type||'')}" /></div><div style="margin-top:10px"><label>Options (key=value per line)</label><textarea id="f_ropts">${escapeHtml(kv)}</textarea></div>`; }
     }
     function readDestForm() {
       const type = document.getElementById("d_type").value, folders = [];
@@ -3719,12 +3855,22 @@
 
     function renderMediaSources() {
       const srcs = currentConfig.media?.sources || [];
-      document.getElementById("mediaSourceList").innerHTML = srcs.length ? srcs.map(ms => `
+      const el = document.getElementById("mediaSourceList");
+      if (!el.dataset.wired) {
+        el.dataset.wired = "1";
+        el.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-ms-act]");
+          if (!btn) return;
+          if (btn.dataset.msAct === "edit") openMediaSourceModal(btn.dataset.msId);
+          else if (btn.dataset.msAct === "del") deleteMediaSource(btn.dataset.msId);
+        });
+      }
+      el.innerHTML = srcs.length ? srcs.map(ms => `
         <div class="list-row">
-          <div class="meta-col"><div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(ms.name)}</span><span class="pill accent">${ms.type.toUpperCase()}</span></div><div class="meta-sub">/${escapeHtml(ms.target_folder || "Music")}</div></div>
+          <div class="meta-col"><div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(ms.name)}</span><span class="pill accent">${escapeHtml(String(ms.type||"").toUpperCase())}</span></div><div class="meta-sub">/${escapeHtml(ms.target_folder || "Music")}</div></div>
           <div class="row" style="gap:4px">
-            <button class="icon-btn" onclick="openMediaSourceModal('${ms.id}')">${ICON_EDIT}</button>
-            <button class="icon-btn danger" onclick="deleteMediaSource('${ms.id}')">${ICON_TRASH}</button>
+            <button class="icon-btn" data-ms-act="edit" data-ms-id="${escapeHtml(ms.id)}">${ICON_EDIT}</button>
+            <button class="icon-btn danger" data-ms-act="del" data-ms-id="${escapeHtml(ms.id)}">${ICON_TRASH}</button>
           </div>
         </div>`).join("") : '<div class="sub">No additional servers configured.</div>';
     }
@@ -3740,11 +3886,11 @@
     }
     function renderMediaTypeFields(ms) {
       const t = document.getElementById("m_type").value, box = document.getElementById("mediaTypeFields");
-      if (t === "rclone_mirror") { const rm = ms?.rclone_mirror || {}; const opts = (currentConfig.destinations||[]).map(d => `<option value="${d.id}" ${rm.destination_id===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join(""); box.innerHTML = `<div class="form-grid"><div><label>Destination</label><select id="mf_dest">${opts||'<option value="">Add backup destination first</option>'}</select></div><div><label>Remote Subfolder</label><input id="mf_subpath" value="${rm.remote_subpath||''}" /></div></div><div style="margin-top:8px"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="mf_del" ${rm.delete_extraneous?'checked':''} style="width:auto" /> Mirror (delete removed files)</label></div>`; }
-      else if (t === "subsonic") { const s = ms?.subsonic || {}; box.innerHTML = `<div class="form-grid"><div><label>Server URL</label><input id="mf_url" value="${s.server_url||''}" /></div><div><label>Username</label><input id="mf_user" value="${s.username||''}" /></div><div><label>Password</label><input id="mf_pass" type="password" value="${s.password||''}" /></div><div><label>Playlists (comma-sep)</label><input id="mf_pls" value="${(s.playlist_names||[]).join(', ')}" /></div></div><div style="margin-top:8px"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="mf_mp3" ${s.transcode_mp3?'checked':''} style="width:auto" /> Transcode MP3</label></div>`; }
-      else if (t === "podcast_rss") { const p = ms?.podcast_rss || {}; box.innerHTML = `<div class="form-grid"><div><label>RSS Feed URL</label><input id="mf_feed" value="${p.feed_url||''}" /></div><div><label>Keep Latest Episodes</label><input id="mf_maxep" type="number" value="${p.max_episodes||5}" /></div></div>`; }
-      else if (t === "audiobookshelf") { const a = ms?.audiobookshelf || {}; box.innerHTML = `<div class="form-grid"><div><label>Server URL</label><input id="mf_url" value="${a.server_url||''}" /></div><div><label>API Key</label><input id="mf_key" type="password" value="${a.api_key||''}" /></div><div><label>Library ID</label><input id="mf_lib" value="${a.library_id||''}" /></div><div><label>Collection ID</label><input id="mf_col" value="${a.collection_id||''}" /></div></div>`; }
-      else { const y = ms?.ytdlp || {}; box.innerHTML = `<div class="form-grid"><div><label>Playlist URL</label><input id="mf_url" value="${y.url||''}" /></div><div><label>Format</label><select id="mf_fmt">${["mp3","m4a","opus"].map(f=>`<option ${(y.audio_format||'mp3')===f?'selected':''}>${f}</option>`).join("")}</select></div><div><label>Quality</label><input id="mf_qual" value="${y.audio_quality||'192K'}" /></div><div><label>Max Tracks</label><input id="mf_max" type="number" value="${y.max_items||50}" /></div></div>`; }
+      if (t === "rclone_mirror") { const rm = ms?.rclone_mirror || {}; const opts = (currentConfig.destinations||[]).map(d => `<option value="${escapeHtml(d.id)}" ${rm.destination_id===d.id?'selected':''}>${escapeHtml(d.name)}</option>`).join(""); box.innerHTML = `<div class="form-grid"><div><label>Destination</label><select id="mf_dest">${opts||'<option value="">Add backup destination first</option>'}</select></div><div><label>Remote Subfolder</label><input id="mf_subpath" value="${escapeHtml(rm.remote_subpath||'')}" /></div></div><div style="margin-top:8px"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="mf_del" ${rm.delete_extraneous?'checked':''} style="width:auto" /> Mirror (delete removed files)</label></div>`; }
+      else if (t === "subsonic") { const s = ms?.subsonic || {}; box.innerHTML = `<div class="form-grid"><div><label>Server URL</label><input id="mf_url" value="${escapeHtml(s.server_url||'')}" /></div><div><label>Username</label><input id="mf_user" value="${escapeHtml(s.username||'')}" /></div><div><label>Password</label><input id="mf_pass" type="password" value="${escapeHtml(s.password||'')}" /></div><div><label>Playlists (comma-sep)</label><input id="mf_pls" value="${escapeHtml((s.playlist_names||[]).join(', '))}" /></div></div><div style="margin-top:8px"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="mf_mp3" ${s.transcode_mp3?'checked':''} style="width:auto" /> Transcode MP3</label></div>`; }
+      else if (t === "podcast_rss") { const p = ms?.podcast_rss || {}; box.innerHTML = `<div class="form-grid"><div><label>RSS Feed URL</label><input id="mf_feed" value="${escapeHtml(p.feed_url||'')}" /></div><div><label>Keep Latest Episodes</label><input id="mf_maxep" type="number" value="${escapeHtml(p.max_episodes||5)}" /></div></div>`; }
+      else if (t === "audiobookshelf") { const a = ms?.audiobookshelf || {}; box.innerHTML = `<div class="form-grid"><div><label>Server URL</label><input id="mf_url" value="${escapeHtml(a.server_url||'')}" /></div><div><label>API Key</label><input id="mf_key" type="password" value="${escapeHtml(a.api_key||'')}" /></div><div><label>Library ID</label><input id="mf_lib" value="${escapeHtml(a.library_id||'')}" /></div><div><label>Collection ID</label><input id="mf_col" value="${escapeHtml(a.collection_id||'')}" /></div></div>`; }
+      else { const y = ms?.ytdlp || {}; box.innerHTML = `<div class="form-grid"><div><label>Playlist URL</label><input id="mf_url" value="${escapeHtml(y.url||'')}" /></div><div><label>Format</label><select id="mf_fmt">${["mp3","m4a","opus"].map(f=>`<option ${(y.audio_format||'mp3')===f?'selected':''}>${f}</option>`).join("")}</select></div><div><label>Quality</label><input id="mf_qual" value="${escapeHtml(y.audio_quality||'192K')}" /></div><div><label>Max Tracks</label><input id="mf_max" type="number" value="${escapeHtml(y.max_items||50)}" /></div></div>`; }
     }
     async function saveMediaSource() {
       const t = document.getElementById("m_type").value;
@@ -3767,12 +3913,22 @@
 
     function renderNotifications() {
       const items = currentConfig.notifications || [];
-      document.getElementById("notifList").innerHTML = items.length ? items.map(n => `
+      const el = document.getElementById("notifList");
+      if (!el.dataset.wired) {
+        el.dataset.wired = "1";
+        el.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-notif-act]");
+          if (!btn) return;
+          if (btn.dataset.notifAct === "edit") openNotifModal(btn.dataset.notifId);
+          else if (btn.dataset.notifAct === "del") deleteNotification(btn.dataset.notifId);
+        });
+      }
+      el.innerHTML = items.length ? items.map(n => `
         <div class="list-row">
-          <div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(n.name)}</span><span class="pill accent">${n.type.toUpperCase()}</span>${n.enabled?'<span class="pill ok">Active</span>':'<span class="pill warn">Off</span>'}</div>
+          <div class="row" style="gap:8px"><span class="meta-title">${escapeHtml(n.name)}</span><span class="pill accent">${escapeHtml(String(n.type||"").toUpperCase())}</span>${n.enabled?'<span class="pill ok">Active</span>':'<span class="pill warn">Off</span>'}</div>
           <div class="row" style="gap:4px">
-            <button class="icon-btn" onclick="openNotifModal('${n.id}')">${ICON_EDIT}</button>
-            <button class="icon-btn danger" onclick="deleteNotification('${n.id}')">${ICON_TRASH}</button>
+            <button class="icon-btn" data-notif-act="edit" data-notif-id="${escapeHtml(n.id)}">${ICON_EDIT}</button>
+            <button class="icon-btn danger" data-notif-act="del" data-notif-id="${escapeHtml(n.id)}">${ICON_TRASH}</button>
           </div>
         </div>`).join("") : '<div class="empty-state">No notification channels configured yet.</div>';
     }
@@ -3788,10 +3944,10 @@
     }
     function renderNotifTypeFields(n) {
       const t = n_type.value, box = document.getElementById("notifTypeFields");
-      if (t === "discord") box.innerHTML = `<label>Discord Webhook URL</label><input id="nf_webhook" value="${n?.webhook_url||''}" />`;
-      else if (t === "telegram") box.innerHTML = `<div class="form-grid"><div><label>Bot Token</label><input id="nf_token" type="password" value="${n?.bot_token||''}" /></div><div><label>Chat ID</label><input id="nf_chat" value="${n?.chat_id||''}" /></div></div>`;
-      else if (t === "ntfy") box.innerHTML = `<div class="form-grid"><div><label>Topic URL</label><input id="nf_topic" value="${n?.topic_url||''}" /></div><div><label>Auth Token</label><input id="nf_auth" type="password" value="${n?.auth_token||''}" /></div></div>`;
-      else box.innerHTML = `<div class="form-grid"><div><label>Webhook URL</label><input id="nf_webhook" value="${n?.webhook_url||''}" /></div><div><label>Bearer Token</label><input id="nf_auth" type="password" value="${n?.auth_token||''}" /></div></div>`;
+      if (t === "discord") box.innerHTML = `<label>Discord Webhook URL</label><input id="nf_webhook" type="password" value="${escapeHtml(n?.webhook_url||'')}" />`;
+      else if (t === "telegram") box.innerHTML = `<div class="form-grid"><div><label>Bot Token</label><input id="nf_token" type="password" value="${escapeHtml(n?.bot_token||'')}" /></div><div><label>Chat ID</label><input id="nf_chat" value="${escapeHtml(n?.chat_id||'')}" /></div></div>`;
+      else if (t === "ntfy") box.innerHTML = `<div class="form-grid"><div><label>Topic URL</label><input id="nf_topic" value="${escapeHtml(n?.topic_url||'')}" /></div><div><label>Auth Token</label><input id="nf_auth" type="password" value="${escapeHtml(n?.auth_token||'')}" /></div></div>`;
+      else box.innerHTML = `<div class="form-grid"><div><label>Webhook URL</label><input id="nf_webhook" value="${escapeHtml(n?.webhook_url||'')}" /></div><div><label>Bearer Token</label><input id="nf_auth" type="password" value="${escapeHtml(n?.auth_token||'')}" /></div></div>`;
     }
     function readNotifForm() {
       const t = n_type.value;
@@ -4105,11 +4261,11 @@
           : `<span class="sub">—</span>`;
         return `<tr>
           <td data-label="Preview">${thumbCell}</td>
-          <td data-label="Time">${fmtTime(ev.event_time)}</td>
-          <td data-label="Type"><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${ev.folder_type}</span></td>
-          <td data-label="Trigger">${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${ev.camera})`:""}</td>
+          <td data-label="Time">${escapeHtml(fmtTime(ev.event_time))}</td>
+          <td data-label="Type"><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${escapeHtml(ev.folder_type)}</span></td>
+          <td data-label="Trigger">${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${escapeHtml(ev.camera)})`:""}</td>
           <td data-label="Location">${locCell}</td>
-          <td data-label="Size">${ev.clip_count} (${fmtBytes(ev.total_bytes)})</td>
+          <td data-label="Size">${Number(ev.clip_count)||0} (${fmtBytes(ev.total_bytes)})</td>
           <td data-label="Destinations">${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
         </tr>`;
       }).join("") : '<tr><td colspan="7" class="sub">No events scanned yet.</td></tr>';
@@ -4245,9 +4401,17 @@
         const bbPill = document.getElementById("boomboxCount");
         bbPill.textContent = `${bb.length} / 5`;
         bbPill.className = "pill " + (bb.length > 5 ? "warn" : "ok");
-        document.getElementById("boomboxList").innerHTML = bb.length ? bb.map(b => `<div class="ms-track">
+        const bbList = document.getElementById("boomboxList");
+        if (!bbList.dataset.wired) {
+          bbList.dataset.wired = "1";
+          bbList.addEventListener("click", ev => {
+            const btn = ev.target.closest("[data-bb-del]");
+            if (btn) deleteStagedFile(encodeURIComponent(btn.dataset.bbDel)).then(loadTeslaStudio);
+          });
+        }
+        bbList.innerHTML = bb.length ? bb.map(b => `<div class="ms-track">
           <div class="ms-tmeta"><div class="ms-ttitle">${escapeHtml(b.name)}</div><div class="ms-tsub">${fmtBytes(b.size_bytes)}</div></div>
-          <button class="icon-btn danger" onclick="deleteStagedFile('${b.rel_path.replace(/'/g,"\\'")}').then(loadTeslaStudio)">${ICON_TRASH}</button>
+          <button class="icon-btn danger" data-bb-del="${escapeHtml(b.rel_path)}">${ICON_TRASH}</button>
         </div>`).join("") : '<div class="empty-state" style="color:#a1a1aa;padding:20px 10px">No custom Boombox clips staged yet.</div>';
       } catch (e) { console.error(e); }
     }
@@ -4261,9 +4425,7 @@
         fd.append("file", inp.files[0]);
         fd.append("start_sec", document.getElementById("chime_start").value || "0");
         fd.append("duration_sec", document.getElementById("chime_dur").value || "5");
-        const res = await fetch("/api/media/lockchime", { method: "POST", body: fd });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        const data = await api("/api/media/lockchime", { method: "POST", body: fd });
         inp.value = "";
         document.getElementById("chimeFileLabel").textContent = "Tap to choose audio file";
         out.textContent = `Converted LockChime.wav (${fmtBytes(data.size_bytes)}) — ready to sync to car!`;
@@ -4282,9 +4444,7 @@
       const fd = new FormData(); fd.append("category", "LightShow");
       for (const f of files) fd.append("files", f);
       try {
-        const res = await fetch("/api/media/upload", { method: "POST", body: fd });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        const data = await api("/api/media/upload", { method: "POST", body: fd });
         showToast(`Staged ${data.uploaded?.length || files.length} LightShow file(s)`);
         loadTeslaStudio(); loadStatus();
       } catch (e) { showToast(e.message, true); }
@@ -4294,9 +4454,7 @@
       const fd = new FormData(); fd.append("category", "Boombox");
       for (const f of files) fd.append("files", f);
       try {
-        const res = await fetch("/api/media/upload", { method: "POST", body: fd });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        const data = await api("/api/media/upload", { method: "POST", body: fd });
         showToast(`Staged ${data.uploaded?.length || files.length} Boombox sound(s)`);
         loadTeslaStudio(); loadStatus();
       } catch (e) { showToast(e.message, true); }
@@ -4430,11 +4588,20 @@
     }
     function scrubViewer(val) { const t = parseFloat(val)||0, md = viewerMaster?.duration||60; document.getElementById("vTimeCur").textContent = fmtSec(t); camAngles.forEach(a => { const v = document.getElementById("vid_"+a); if (v.src&&v.duration) v.currentTime = Math.min(v.duration, Math.max(0, t - (md - v.duration))); }); }
 
-    async function loadLogs() {
+    let lastLogsSig = "";
+    async function loadLogs(isPoll) {
       const logs = await api("/api/logs?limit=250");
+      const sig = JSON.stringify(logs);
+      if (isPoll && sig === lastLogsSig) return;
+      lastLogsSig = sig;
       const box = document.getElementById("logBox");
-      box.innerHTML = logs.map(l => `<div class="log-${l.level}">${l.timestamp} [${l.level}] [${l.component}] ${escapeHtml(l.message)}</div>`).join("") || "No logs yet.";
-      box.scrollTop = box.scrollHeight;
+      const wasAtBottom = !box.dataset.loaded || (box.scrollHeight - box.scrollTop - box.clientHeight) < 36;
+      box.innerHTML = logs.map(l => {
+        const lvl = /^(INFO|WARN|ERROR|DEBUG)$/i.test(String(l.level || "")) ? String(l.level).toUpperCase() : "INFO";
+        return `<div class="log-${lvl}">${escapeHtml(l.timestamp)} [${lvl}] [${escapeHtml(l.component)}] ${escapeHtml(l.message)}</div>`;
+      }).join("") || "No logs yet.";
+      box.dataset.loaded = "1";
+      if (wasAtBottom) box.scrollTop = box.scrollHeight;
     }
     async function runSpeedTest() {
       const btn = document.getElementById("speedBtn"), out = document.getElementById("speedOut");
@@ -4447,7 +4614,16 @@
       const pings = [];
       for (let i = 0; i < 3; i++) {
         const pt0 = performance.now();
-        try { await fetch("/api/speedtest?ping=1", { cache: "no-store" }); pings.push(performance.now() - pt0); } catch {}
+        try {
+          const pRes = await fetch("/api/speedtest?ping=1", { cache: "no-store" });
+          if (pRes.status === 401) {
+            showLockScreen();
+            out.textContent = "Dashboard locked";
+            btn.disabled = false; btn.textContent = "Run 5s Test";
+            return;
+          }
+          if (pRes.ok) pings.push(performance.now() - pt0);
+        } catch {}
       }
       if (pings.length) {
         const avgPing = pings.reduce((a, b) => a + b, 0) / pings.length;
@@ -4482,7 +4658,13 @@
       };
 
       try {
-        const res = await fetch("/api/speedtest", { signal: ctrl.signal, cache: "no-store" }), r = res.body.getReader();
+        const res = await fetch("/api/speedtest", { signal: ctrl.signal, cache: "no-store" });
+        if (res.status === 401) {
+          showLockScreen();
+          throw new Error("Dashboard locked");
+        }
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const r = res.body.getReader();
         while (true) {
           const { done, value } = await r.read(); if (done) break;
           bytes += value.byteLength;
@@ -4586,20 +4768,52 @@
       finally { btn.disabled = false; btn.textContent = "Update yt-dlp"; }
     }
 
+    let pollTimer = null, pollInFlight = false;
+    function hasOpenModal() {
+      return !!document.querySelector(".modal-backdrop.open");
+    }
+    async function runPollTick() {
+      if (pollInFlight || dashboardLocked || document.hidden) return;
+      pollInFlight = true;
+      try {
+        const tasks = [loadStatus()];
+        if (activeSection === "dashboard") tasks.push(loadRuns(true));
+        if (activeSection === "media") {
+          tasks.push(loadYTPlaylists(true));
+          tasks.push(loadABSState(true));
+        }
+        if (activeSection === "settings" && document.getElementById("sub-settings-diag")?.classList.contains("active")) {
+          tasks.push(loadLogs(true));
+        }
+        await Promise.allSettled(tasks);
+      } finally {
+        pollInFlight = false;
+      }
+    }
+    function scheduleNextPoll() {
+      clearTimeout(pollTimer);
+      if (document.hidden || dashboardLocked) return;
+      pollTimer = setTimeout(async () => {
+        await runPollTick();
+        scheduleNextPoll();
+      }, 2500);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearTimeout(pollTimer);
+      } else if (!dashboardLocked) {
+        runPollTick().finally(scheduleNextPoll);
+      }
+    });
+
     (async () => {
       const ok = await loadAuthStatus();
       if (ok) {
         await loadConfig();
         await loadStatus();
         await loadRuns();
+        scheduleNextPoll();
       }
-      setInterval(() => {
-        if (dashboardLocked) return;
-        loadStatus();
-        if (activeSection === "dashboard") loadRuns();
-        if (activeSection === "media") { loadYTPlaylists(); loadABSState(); }
-        if (activeSection === "settings" && document.getElementById("sub-settings-diag").classList.contains("active")) loadLogs();
-      }, 2500);
     })();
   </script>
 </body>

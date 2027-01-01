@@ -358,6 +358,22 @@ func RetagAudioFile(ctx context.Context, ffmpegBin, filePath, title, artist, alb
 	})
 }
 
+// createTempWithExt reserves a unique temporary filename in dir with the given prefix and extension
+// and immediately closes it so external tools like ffmpeg can write to it without name collisions
+// or Windows file-locking conflicts.
+func createTempWithExt(dir, prefix, ext string) (string, error) {
+	f, err := os.CreateTemp(dir, prefix+"-*"+ext)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(name)
+		return "", err
+	}
+	return name, nil
+}
+
 func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags AudioTags) error {
 	if ffmpegBin == "" {
 		ffmpegBin = "ffmpeg"
@@ -368,8 +384,6 @@ func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags Au
 
 	ext := strings.ToLower(filepath.Ext(filePath))
 	dir := filepath.Dir(filePath)
-	tmpFile := filepath.Join(dir, fmt.Sprintf(".retag-%d%s", os.Getpid(), ext))
-	defer os.Remove(tmpFile)
 
 	hasCover := false
 	if tags.CoverPath != "" {
@@ -385,10 +399,15 @@ func RetagAudioWithTags(ctx context.Context, ffmpegBin, filePath string, tags Au
 			transcodeAAC = true
 			if ext != ".m4a" && ext != ".m4b" {
 				ext = ".m4a"
-				tmpFile = filepath.Join(dir, fmt.Sprintf(".retag-%d.m4a", os.Getpid()))
 			}
 		}
 	}
+
+	tmpFile, err := createTempWithExt(dir, ".retag", ext)
+	if err != nil {
+		return fmt.Errorf("create temp retag file: %w", err)
+	}
+	defer os.Remove(tmpFile)
 
 	// Only embed attached_pic into formats Tesla supports artwork on (.mp3, .m4a, .m4b, .flac)
 	canEmbedCover := hasCover && (ext == ".mp3" || ext == ".m4a" || ext == ".m4b" || ext == ".flac")

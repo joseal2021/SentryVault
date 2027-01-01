@@ -61,14 +61,57 @@ func (u *RcloneUploader) obscurePassword(ctx context.Context, binary, plain stri
 	if binary == "" {
 		binary = "rclone"
 	}
-	out, err := exec.CommandContext(ctx, binary, "obscure", plain).Output()
+	// Pass plaintext password on stdin ("-") so leading '-' is never parsed as a flag
+	// and the secret never appears in /proc/<pid>/cmdline.
+	cmd := exec.CommandContext(ctx, binary, "obscure", "-")
+	cmd.Stdin = strings.NewReader(plain)
+	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("rclone obscure failed (is rclone installed?): %w", err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-var nonAlphaNum = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+var (
+	nonAlphaNum         = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+	validRcloneKeyRe    = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	validRcloneBwLimRe  = regexp.MustCompile(`^[0-9A-Za-z.:/,\s-]+$`)
+	blockedRcloneTypes  = map[string]bool{"local": true, "alias": true, "combine": true, "union": true}
+	blockedRcloneOptKey = map[string]bool{
+		"ssh":              true,
+		"server_command":   true,
+		"shell_type":       true,
+		"proxy_command":    true,
+		"command":          true,
+		"rclone_command":   true,
+		"external_command": true,
+		"config_file":      true,
+		"key_file":         true,
+		"sftp_key_file":    true,
+		"env_auth":         true,
+	}
+)
+
+func validateINIValue(field, val string) error {
+	if strings.ContainsAny(val, "\r\n\x00") {
+		return fmt.Errorf("invalid %s: must not contain newlines or control characters", field)
+	}
+	return nil
+}
+
+func resolveRcloneConfigDir(cfg config.Config) string {
+	if p := strings.TrimSpace(cfg.Sync.RcloneConfigPath); p != "" {
+		dir := filepath.Dir(p)
+		if dir != "" && dir != "." {
+			return dir
+		}
+	}
+	dataDir := strings.TrimSpace(cfg.Device.DataDir)
+	if dataDir == "" {
+		dataDir = "/data"
+	}
+	return filepath.Join(dataDir, "config")
+}
 
 func RemoteName(destID string) string {
 	clean := nonAlphaNum.ReplaceAllString(destID, "_")
@@ -116,159 +159,297 @@ func RemoteEventTarget(dest config.Destination, eventKey string) string {
 	return root + "/" + key
 }
 
-// BuildRcloneConfig renders an INI-format rclone.conf section for dest.
+// BuildRcloneConfig renders an INI-format rclone.conf section for dest, rejecting
+// INI newline/control-character injection and dangerous custom backend directives.
 func (u *RcloneUploader) BuildRcloneConfig(ctx context.Context, cfg config.Config, dest config.Destination) (string, error) {
+	confStr, _, err := u.buildRcloneConfigInternal(ctx, cfg, dest, false)
+	return confStr, err
+}
+
+func (u *RcloneUploader) buildRcloneConfigInternal(ctx context.Context, cfg config.Config, dest config.Destination, ephemeralKey bool) (string, string, error) {
 	var b strings.Builder
+	var tempKeyFile string
 	remote := RemoteName(dest.ID)
 	fmt.Fprintf(&b, "[%s]\n", remote)
+
+	writeKV := func(k, v string) error {
+		if err := validateINIValue(k, v); err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s = %s\n", k, v)
+		return nil
+	}
 
 	switch dest.Type {
 	case config.DestSMB:
 		if dest.SMB == nil {
-			return "", errors.New("missing smb config")
+			return "", "", errors.New("missing smb config")
 		}
 		b.WriteString("type = smb\n")
-		fmt.Fprintf(&b, "host = %s\n", dest.SMB.Host)
+		if err := writeKV("host", strings.TrimSpace(dest.SMB.Host)); err != nil {
+			return "", "", err
+		}
 		if dest.SMB.Port > 0 {
 			fmt.Fprintf(&b, "port = %d\n", dest.SMB.Port)
 		}
 		if dest.SMB.Username != "" {
-			fmt.Fprintf(&b, "user = %s\n", dest.SMB.Username)
+			if err := writeKV("user", dest.SMB.Username); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.SMB.Domain != "" {
-			fmt.Fprintf(&b, "domain = %s\n", dest.SMB.Domain)
+			if err := writeKV("domain", dest.SMB.Domain); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.SMB.Password != "" {
 			obs, err := u.obscurePassword(ctx, cfg.Sync.RcloneBinary, dest.SMB.Password)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
-			fmt.Fprintf(&b, "pass = %s\n", obs)
+			if err := writeKV("pass", obs); err != nil {
+				return "", "", err
+			}
 		}
 
 	case config.DestSFTP:
 		if dest.SFTP == nil {
-			return "", errors.New("missing sftp config")
+			return "", "", errors.New("missing sftp config")
 		}
 		b.WriteString("type = sftp\n")
-		fmt.Fprintf(&b, "host = %s\n", dest.SFTP.Host)
+		if err := writeKV("host", strings.TrimSpace(dest.SFTP.Host)); err != nil {
+			return "", "", err
+		}
 		port := dest.SFTP.Port
 		if port <= 0 {
 			port = 22
 		}
 		fmt.Fprintf(&b, "port = %d\n", port)
-		fmt.Fprintf(&b, "user = %s\n", dest.SFTP.Username)
+		if err := writeKV("user", dest.SFTP.Username); err != nil {
+			return "", "", err
+		}
 		if dest.SFTP.Password != "" {
 			obs, err := u.obscurePassword(ctx, cfg.Sync.RcloneBinary, dest.SFTP.Password)
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
-			fmt.Fprintf(&b, "pass = %s\n", obs)
+			if err := writeKV("pass", obs); err != nil {
+				return "", "", err
+			}
 		}
 		keyFile := dest.SFTP.KeyFile
 		if dest.SFTP.KeyPEM != "" {
-			keyDir := filepath.Join(filepath.Dir(cfg.Sync.RcloneConfigPath), "keys")
-			keyFile = filepath.Join(keyDir, remote+".pem")
-			if err := config.AtomicWriteFile(keyFile, []byte(dest.SFTP.KeyPEM), 0o600); err != nil {
-				return "", fmt.Errorf("write sftp key file: %w", err)
+			keyDir := filepath.Join(resolveRcloneConfigDir(cfg), "keys")
+			if err := os.MkdirAll(keyDir, 0o700); err != nil {
+				return "", "", fmt.Errorf("create sftp key dir: %w", err)
+			}
+			if ephemeralKey {
+				kf, err := os.CreateTemp(keyDir, ".key-*.pem")
+				if err != nil {
+					return "", "", fmt.Errorf("create temp sftp key file: %w", err)
+				}
+				keyFile = kf.Name()
+				if _, err := kf.WriteString(dest.SFTP.KeyPEM); err != nil {
+					_ = kf.Close()
+					_ = os.Remove(keyFile)
+					return "", "", fmt.Errorf("write temp sftp key file: %w", err)
+				}
+				if err := kf.Close(); err != nil {
+					_ = os.Remove(keyFile)
+					return "", "", fmt.Errorf("close temp sftp key file: %w", err)
+				}
+				_ = os.Chmod(keyFile, 0o600)
+				tempKeyFile = keyFile
+			} else {
+				keyFile = filepath.Join(keyDir, remote+".pem")
+				if err := config.AtomicWriteFile(keyFile, []byte(dest.SFTP.KeyPEM), 0o600); err != nil {
+					return "", "", fmt.Errorf("write sftp key file: %w", err)
+				}
 			}
 		}
 		if keyFile != "" {
-			fmt.Fprintf(&b, "key_file = %s\n", keyFile)
+			if err := writeKV("key_file", keyFile); err != nil {
+				if tempKeyFile != "" {
+					_ = os.Remove(tempKeyFile)
+				}
+				return "", "", err
+			}
 		}
 		if dest.SFTP.Passphrase != "" {
 			obs, err := u.obscurePassword(ctx, cfg.Sync.RcloneBinary, dest.SFTP.Passphrase)
 			if err != nil {
-				return "", err
+				if tempKeyFile != "" {
+					_ = os.Remove(tempKeyFile)
+				}
+				return "", "", err
 			}
-			fmt.Fprintf(&b, "key_file_pass = %s\n", obs)
+			if err := writeKV("key_file_pass", obs); err != nil {
+				if tempKeyFile != "" {
+					_ = os.Remove(tempKeyFile)
+				}
+				return "", "", err
+			}
 		}
 
 	case config.DestGDrive:
 		if dest.GDrive == nil {
-			return "", errors.New("missing gdrive config")
+			return "", "", errors.New("missing gdrive config")
 		}
 		b.WriteString("type = drive\n")
 		b.WriteString("scope = drive\n")
 		if dest.GDrive.ClientID != "" {
-			fmt.Fprintf(&b, "client_id = %s\n", dest.GDrive.ClientID)
+			if err := writeKV("client_id", dest.GDrive.ClientID); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.GDrive.ClientSecret != "" {
-			fmt.Fprintf(&b, "client_secret = %s\n", dest.GDrive.ClientSecret)
+			if err := writeKV("client_secret", dest.GDrive.ClientSecret); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.GDrive.TokenJSON != "" {
-			compact := strings.ReplaceAll(strings.TrimSpace(dest.GDrive.TokenJSON), "\n", "")
-			fmt.Fprintf(&b, "token = %s\n", compact)
+			compact := strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(dest.GDrive.TokenJSON), "\r", ""), "\n", "")
+			if err := writeKV("token", compact); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.GDrive.RootFolderID != "" {
-			fmt.Fprintf(&b, "root_folder_id = %s\n", dest.GDrive.RootFolderID)
+			if err := writeKV("root_folder_id", dest.GDrive.RootFolderID); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.GDrive.TeamDriveID != "" {
-			fmt.Fprintf(&b, "team_drive = %s\n", dest.GDrive.TeamDriveID)
+			if err := writeKV("team_drive", dest.GDrive.TeamDriveID); err != nil {
+				return "", "", err
+			}
 		}
 
 	case config.DestS3:
 		if dest.S3 == nil {
-			return "", errors.New("missing s3 config")
+			return "", "", errors.New("missing s3 config")
 		}
 		b.WriteString("type = s3\n")
 		provider := dest.S3.Provider
 		if provider == "" {
 			provider = "Other"
 		}
-		fmt.Fprintf(&b, "provider = %s\n", provider)
+		if err := writeKV("provider", provider); err != nil {
+			return "", "", err
+		}
 		b.WriteString("env_auth = false\n")
-		fmt.Fprintf(&b, "access_key_id = %s\n", dest.S3.AccessKeyID)
-		fmt.Fprintf(&b, "secret_access_key = %s\n", dest.S3.SecretAccessKey)
+		if err := writeKV("access_key_id", dest.S3.AccessKeyID); err != nil {
+			return "", "", err
+		}
+		if err := writeKV("secret_access_key", dest.S3.SecretAccessKey); err != nil {
+			return "", "", err
+		}
 		if dest.S3.Region != "" {
-			fmt.Fprintf(&b, "region = %s\n", dest.S3.Region)
+			if err := writeKV("region", dest.S3.Region); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.S3.Endpoint != "" {
-			fmt.Fprintf(&b, "endpoint = %s\n", dest.S3.Endpoint)
+			if err := writeKV("endpoint", dest.S3.Endpoint); err != nil {
+				return "", "", err
+			}
 		}
 		if dest.S3.ACL != "" {
-			fmt.Fprintf(&b, "acl = %s\n", dest.S3.ACL)
+			if err := writeKV("acl", dest.S3.ACL); err != nil {
+				return "", "", err
+			}
 		}
 
 	case config.DestCustomRclone:
 		if dest.CustomRclone == nil {
-			return "", errors.New("missing custom_rclone config")
+			return "", "", errors.New("missing custom_rclone config")
 		}
-		fmt.Fprintf(&b, "type = %s\n", dest.CustomRclone.BackendType)
+		backendType := strings.ToLower(strings.TrimSpace(dest.CustomRclone.BackendType))
+		if !validRcloneKeyRe.MatchString(backendType) {
+			return "", "", fmt.Errorf("invalid custom_rclone backend_type %q", dest.CustomRclone.BackendType)
+		}
+		if blockedRcloneTypes[backendType] {
+			return "", "", fmt.Errorf("custom_rclone backend_type %q is not permitted", backendType)
+		}
+		if err := writeKV("type", backendType); err != nil {
+			return "", "", err
+		}
 		for k, v := range dest.CustomRclone.Options {
-			if strings.TrimSpace(k) == "" {
+			ck := strings.TrimSpace(k)
+			if ck == "" {
 				continue
 			}
-			fmt.Fprintf(&b, "%s = %s\n", strings.TrimSpace(k), strings.TrimSpace(v))
+			if !validRcloneKeyRe.MatchString(ck) {
+				return "", "", fmt.Errorf("invalid custom_rclone option key %q", ck)
+			}
+			if blockedRcloneOptKey[strings.ToLower(ck)] {
+				return "", "", fmt.Errorf("custom_rclone option %q is not permitted", ck)
+			}
+			if err := writeKV(ck, strings.TrimSpace(v)); err != nil {
+				return "", "", err
+			}
 		}
 
 	default:
-		return "", fmt.Errorf("unsupported destination type %q", dest.Type)
+		return "", "", fmt.Errorf("unsupported destination type %q", dest.Type)
 	}
 
-	return b.String(), nil
+	return b.String(), tempKeyFile, nil
 }
 
-func (u *RcloneUploader) writeConfigFile(ctx context.Context, cfg config.Config, dest config.Destination) (string, error) {
-	confStr, err := u.BuildRcloneConfig(ctx, cfg, dest)
+// WriteTempRcloneConfig writes an isolated, per-invocation 0600 rclone config file
+// (and any ephemeral SFTP PEM key) so concurrent syncs and destination tests never clobber
+// each other or leak credentials on disk. Always call the returned cleanup func via defer.
+func (u *RcloneUploader) WriteTempRcloneConfig(ctx context.Context, cfg config.Config, dest config.Destination) (string, func(), error) {
+	confStr, tempKeyFile, err := u.buildRcloneConfigInternal(ctx, cfg, dest, true)
 	if err != nil {
-		return "", err
+		return "", func() {}, err
 	}
-	confPath := cfg.Sync.RcloneConfigPath
-	if confPath == "" {
-		confPath = filepath.Join(cfg.Device.DataDir, "config", "rclone.conf")
+	confDir := resolveRcloneConfigDir(cfg)
+	if err := os.MkdirAll(confDir, 0o750); err != nil {
+		if tempKeyFile != "" {
+			_ = os.Remove(tempKeyFile)
+		}
+		return "", func() {}, fmt.Errorf("create rclone config dir: %w", err)
 	}
-	if err := config.AtomicWriteFile(confPath, []byte(confStr), 0o600); err != nil {
-		return "", fmt.Errorf("write rclone config: %w", err)
+	f, err := os.CreateTemp(confDir, ".rclone-*.conf")
+	if err != nil {
+		if tempKeyFile != "" {
+			_ = os.Remove(tempKeyFile)
+		}
+		return "", func() {}, fmt.Errorf("create temp rclone config: %w", err)
 	}
-	return confPath, nil
+	confPath := f.Name()
+	if _, err := f.WriteString(confStr); err != nil {
+		_ = f.Close()
+		_ = os.Remove(confPath)
+		if tempKeyFile != "" {
+			_ = os.Remove(tempKeyFile)
+		}
+		return "", func() {}, fmt.Errorf("write temp rclone config: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(confPath)
+		if tempKeyFile != "" {
+			_ = os.Remove(tempKeyFile)
+		}
+		return "", func() {}, fmt.Errorf("close temp rclone config: %w", err)
+	}
+	_ = os.Chmod(confPath, 0o600)
+	cleanup := func() {
+		_ = os.Remove(confPath)
+		if tempKeyFile != "" {
+			_ = os.Remove(tempKeyFile)
+		}
+	}
+	return confPath, cleanup, nil
 }
 
 func (u *RcloneUploader) SyncEvent(ctx context.Context, cfg config.Config, dest config.Destination, ev storage.ClipEvent, onProgress func(Progress)) error {
-	confPath, err := u.writeConfigFile(ctx, cfg, dest)
+	confPath, cleanup, err := u.WriteTempRcloneConfig(ctx, cfg, dest)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
 
 	binary := cfg.Sync.RcloneBinary
 	if binary == "" {
@@ -282,8 +463,6 @@ func (u *RcloneUploader) SyncEvent(ctx context.Context, cfg config.Config, dest 
 	target := RemoteEventTarget(dest, ev.Key)
 	args := []string{
 		"copy",
-		ev.AbsPath,
-		target,
 		"--config", confPath,
 		"--transfers", strconv.Itoa(transfers),
 		"--modify-window", "2s", // FAT32 has 2-second mtime resolution
@@ -293,9 +472,10 @@ func (u *RcloneUploader) SyncEvent(ctx context.Context, cfg config.Config, dest 
 		"--use-json-log",
 		"--log-level", "INFO",
 	}
-	if strings.TrimSpace(cfg.Sync.BandwidthLimit) != "" {
-		args = append(args, "--bwlimit", strings.TrimSpace(cfg.Sync.BandwidthLimit))
+	if bw := strings.TrimSpace(cfg.Sync.BandwidthLimit); bw != "" && validRcloneBwLimRe.MatchString(bw) {
+		args = append(args, "--bwlimit", bw)
 	}
+	args = append(args, "--", ev.AbsPath, target)
 
 	cmd := exec.CommandContext(ctx, binary, args...)
 	stderr, err := cmd.StderrPipe()
@@ -354,10 +534,12 @@ func (u *RcloneUploader) SyncEvent(ctx context.Context, cfg config.Config, dest 
 }
 
 func (u *RcloneUploader) TestDestination(ctx context.Context, cfg config.Config, dest config.Destination) error {
-	confPath, err := u.writeConfigFile(ctx, cfg, dest)
+	confPath, cleanup, err := u.WriteTempRcloneConfig(ctx, cfg, dest)
 	if err != nil {
 		return err
 	}
+	defer cleanup()
+
 	binary := cfg.Sync.RcloneBinary
 	if binary == "" {
 		binary = "rclone"
@@ -367,7 +549,7 @@ func (u *RcloneUploader) TestDestination(ctx context.Context, cfg config.Config,
 	defer cancel()
 
 	root := RemoteRoot(dest)
-	cmd := exec.CommandContext(testCtx, binary, "lsd", root, "--config", confPath, "--max-depth", "1")
+	cmd := exec.CommandContext(testCtx, binary, "lsd", "--config", confPath, "--max-depth", "1", "--", root)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("connection test to %s failed: %w (%s)", dest.Name, err, strings.TrimSpace(string(out)))

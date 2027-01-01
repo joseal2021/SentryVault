@@ -78,3 +78,94 @@ func TestStoreSaveLoadAndSecretPreservation(t *testing.T) {
 		t.Fatalf("expected Telegram bot token preserved, got %q", got.Notifications[0].BotToken)
 	}
 }
+
+func TestRedactionAndHostSwapProtection(t *testing.T) {
+	dir := t.TempDir()
+	cfg := DefaultConfig(dir)
+	cfg.Destinations = []Destination{
+		{
+			ID:         "smb-1",
+			Name:       "NAS",
+			Type:       DestSMB,
+			Enabled:    true,
+			RemotePath: "cam",
+			SMB: &SMBConfig{
+				Host:     "192.168.1.50",
+				Share:    "tesla",
+				Username: "user",
+				Password: "real-smb-password",
+			},
+		},
+		{
+			ID:         "rc-1",
+			Name:       "Custom",
+			Type:       DestCustomRclone,
+			Enabled:    true,
+			RemotePath: "cam",
+			CustomRclone: &CustomRcloneConfig{
+				BackendType: "webdav",
+				Options: map[string]string{
+					"url":  "https://dav.example.com",
+					"user": "alan",
+					"pass": "webdav-secret",
+				},
+			},
+		},
+	}
+	cfg.Notifications = []NotificationChannel{
+		{
+			ID:         "disc-1",
+			Name:       "Discord",
+			Type:       NotifyDiscord,
+			Enabled:    true,
+			WebhookURL: "https://discord.com/api/webhooks/123/super-secret-hook",
+			AuthToken:  "bearer-secret",
+			Headers:    map[string]string{"X-Api-Key": "hdr-secret"},
+		},
+	}
+
+	san := cfg.Sanitized()
+	if san.Notifications[0].WebhookURL != RedactedSecret {
+		t.Fatalf("expected WebhookURL redacted, got %q", san.Notifications[0].WebhookURL)
+	}
+	if san.Notifications[0].Headers["X-Api-Key"] != RedactedSecret {
+		t.Fatalf("expected notification header redacted, got %q", san.Notifications[0].Headers["X-Api-Key"])
+	}
+	if san.Destinations[1].CustomRclone.Options["pass"] != RedactedSecret {
+		t.Fatalf("expected custom_rclone pass redacted, got %q", san.Destinations[1].CustomRclone.Options["pass"])
+	}
+	if san.Destinations[1].CustomRclone.Options["user"] != "alan" {
+		t.Fatalf("expected non-sensitive option preserved, got %q", san.Destinations[1].CustomRclone.Options["user"])
+	}
+
+	// Same host: redacted secrets are restored
+	same := san
+	PreserveRedactedSecrets(&cfg, &same)
+	if same.Destinations[0].SMB.Password != "real-smb-password" {
+		t.Fatalf("expected SMB password restored on same host, got %q", same.Destinations[0].SMB.Password)
+	}
+	if same.Destinations[1].CustomRclone.Options["pass"] != "webdav-secret" {
+		t.Fatalf("expected custom_rclone pass restored on same url, got %q", same.Destinations[1].CustomRclone.Options["pass"])
+	}
+	if same.Notifications[0].WebhookURL != "https://discord.com/api/webhooks/123/super-secret-hook" ||
+		same.Notifications[0].AuthToken != "bearer-secret" ||
+		same.Notifications[0].Headers["X-Api-Key"] != "hdr-secret" {
+		t.Fatalf("expected notification secrets restored on same endpoint, got %+v", same.Notifications[0])
+	}
+
+	// Host swapped: secrets MUST NOT be replayed to attacker-controlled host
+	swapped := cfg.Sanitized()
+	swapped.Destinations[0].SMB.Host = "evil.attacker.com"
+	swapped.Destinations[1].CustomRclone.Options["url"] = "https://evil.attacker.com"
+	swapped.Notifications[0].WebhookURL = "https://evil.attacker.com/collect"
+	PreserveRedactedSecrets(&cfg, &swapped)
+	if swapped.Destinations[0].SMB.Password != "" {
+		t.Fatalf("expected SMB password cleared when host changed, got %q", swapped.Destinations[0].SMB.Password)
+	}
+	if swapped.Destinations[1].CustomRclone.Options["pass"] != "" {
+		t.Fatalf("expected custom_rclone pass cleared when url changed, got %q", swapped.Destinations[1].CustomRclone.Options["pass"])
+	}
+	if swapped.Notifications[0].AuthToken != "" || swapped.Notifications[0].Headers["X-Api-Key"] != "" {
+		t.Fatalf("expected notification auth/headers cleared when webhook changed, got %+v", swapped.Notifications[0])
+	}
+}

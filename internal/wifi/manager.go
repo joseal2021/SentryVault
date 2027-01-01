@@ -43,6 +43,7 @@ type Manager struct {
 	verifyWait   time.Duration
 
 	mu              sync.RWMutex
+	opMu            sync.Mutex // serializes radio operations (Rescan vs handover vs hotspot start/stop)
 	hotspotActive   bool
 	connecting      bool
 	targetSSID      string
@@ -198,6 +199,12 @@ func (m *Manager) EnsureBootConnectivity(ctx context.Context) {
 
 // StartHotspot scans nearby Wi-Fi networks (before radio switches to AP mode) and brings up the setup AP.
 func (m *Manager) StartHotspot(ctx context.Context) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	return m.startHotspotLocked(ctx)
+}
+
+func (m *Manager) startHotspotLocked(ctx context.Context) error {
 	cfg := m.store.Get()
 	if nets, err := m.provisioner.ScanNetworks(ctx); err == nil && len(nets) > 0 {
 		m.mu.Lock()
@@ -226,6 +233,9 @@ func (m *Manager) StartHotspot(ctx context.Context) error {
 }
 
 func (m *Manager) StopHotspot(ctx context.Context) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	if err := m.provisioner.StopHotspot(ctx); err != nil {
 		return err
 	}
@@ -239,6 +249,9 @@ func (m *Manager) StopHotspot(ctx context.Context) error {
 // Rescan scans nearby Wi-Fi networks. If the hotspot is currently active on a real Pi,
 // it briefly drops the AP to scan cleanly and restarts it.
 func (m *Manager) Rescan(ctx context.Context) ([]NetworkInfo, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	wasActive := m.IsHotspotActive()
 	cfg := m.store.Get()
 
@@ -265,8 +278,11 @@ func (m *Manager) Rescan(ctx context.Context) ([]NetworkInfo, error) {
 // falls back to the setup hotspot if connection fails (e.g. wrong password).
 func (m *Manager) ConnectAsync(ssid, password string) error {
 	ssid = strings.TrimSpace(ssid)
-	if ssid == "" {
-		return errors.New("Wi-Fi SSID is required")
+	if err := ValidateSSID(ssid); err != nil {
+		return err
+	}
+	if err := ValidatePassphrase(password); err != nil {
+		return err
 	}
 
 	m.mu.Lock()
@@ -292,17 +308,26 @@ func (m *Manager) runHandover(ssid, password string) {
 
 	time.Sleep(m.handoverWait)
 
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
+	cfg := m.store.Get()
 	m.logInfo("Handover: stopping hotspot and connecting to home Wi-Fi %q...", ssid)
 	_ = m.provisioner.StopHotspot(ctx)
 	m.mu.Lock()
 	m.hotspotActive = false
 	m.mu.Unlock()
 
+	// Give the Broadcom Wi-Fi driver time to settle back into STA mode on real Pi hardware
+	if !cfg.Device.MockMode {
+		time.Sleep(2 * time.Second)
+	}
+
 	if err := m.provisioner.ConnectWiFi(ctx, ssid, password); err != nil {
-		m.rollbackToHotspot(ctx, "Could not connect to "+ssid+": "+err.Error())
+		m.rollbackToHotspotLocked("Could not connect to " + ssid + ": " + err.Error())
 		return
 	}
 
@@ -331,16 +356,20 @@ func (m *Manager) runHandover(ssid, password string) {
 		time.Sleep(1500 * time.Millisecond)
 	}
 
-	m.rollbackToHotspot(ctx, "Timed out waiting for IP address on "+ssid+". Please check your password and try again.")
+	m.rollbackToHotspotLocked("Timed out waiting for IP address on " + ssid + ". Please check your password and try again.")
 }
 
-func (m *Manager) rollbackToHotspot(ctx context.Context, reason string) {
+func (m *Manager) rollbackToHotspotLocked(reason string) {
 	m.logWarn("Wi-Fi handover failed (%s) — rolling back to setup hotspot", reason)
 	m.mu.Lock()
 	m.lastError = reason
 	m.mu.Unlock()
 
-	if err := m.StartHotspot(ctx); err != nil {
+	// Always use a fresh context so an expired handover timeout cannot prevent AP rollback
+	rollbackCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	if err := m.startHotspotLocked(rollbackCtx); err != nil {
 		m.logWarn("Failed to re-enable setup hotspot after rollback: %v", err)
 	}
 }

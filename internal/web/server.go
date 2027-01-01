@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,30 +31,34 @@ import (
 var staticFS embed.FS
 
 type Server struct {
-	store      *config.Store
-	ledger     *state.Ledger
-	engine     *syncer.Engine
-	logger     *logging.RingLogger
-	wifiMgr    *wifi.Manager
-	ytGrabber  *media.YTAutoGrabber
-	absGrabber *media.ABSAutoGrabber
-	updater    *updater.Updater
-	sessions   *sessionManager
-	exportSem  chan struct{}
-	mux        *http.ServeMux
-	randOnce   sync.Once
-	randChunk  []byte
+	store       *config.Store
+	ledger      *state.Ledger
+	engine      *syncer.Engine
+	logger      *logging.RingLogger
+	wifiMgr     *wifi.Manager
+	ytGrabber   *media.YTAutoGrabber
+	absGrabber  *media.ABSAutoGrabber
+	updater     *updater.Updater
+	sessions    *sessionManager
+	authLimiter *authRateLimiter
+	pbkdf2Sem   chan struct{}
+	exportSem   chan struct{}
+	mux         *http.ServeMux
+	randOnce    sync.Once
+	randChunk   []byte
 }
 
 func NewServer(store *config.Store, ledger *state.Ledger, engine *syncer.Engine, logger *logging.RingLogger) *Server {
 	s := &Server{
-		store:     store,
-		ledger:    ledger,
-		engine:    engine,
-		logger:    logger,
-		sessions:  newSessionManager(),
-		exportSem: make(chan struct{}, 1),
-		mux:       http.NewServeMux(),
+		store:       store,
+		ledger:      ledger,
+		engine:      engine,
+		logger:      logger,
+		sessions:    newSessionManager(),
+		authLimiter: newAuthRateLimiter(),
+		pbkdf2Sem:   make(chan struct{}, 2),
+		exportSem:   make(chan struct{}, 1),
+		mux:         http.NewServeMux(),
 	}
 	s.routes()
 	return s
@@ -83,11 +90,72 @@ func (s *Server) tempDir() string {
 	return dir
 }
 
-// Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active
-// and optional session authentication when Dashboard Password/PIN is enabled.
+func isMutatingMethod(m string) bool {
+	switch m {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeHostPort(host, scheme string) string {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if strings.HasSuffix(h, ":80") && scheme == "http" {
+		return strings.TrimSuffix(h, ":80")
+	}
+	if strings.HasSuffix(h, ":443") && scheme == "https" {
+		return strings.TrimSuffix(h, ":443")
+	}
+	return h
+}
+
+func csrfAllowed(r *http.Request) bool {
+	if !isMutatingMethod(r.Method) {
+		return true
+	}
+	if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" {
+		if strings.EqualFold(sfs, "cross-site") {
+			return false
+		}
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		if strings.EqualFold(origin, "null") {
+			return false
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Host == "" {
+			return false
+		}
+		reqScheme := "http"
+		if r.TLS != nil {
+			reqScheme = "https"
+		}
+		if normalizeHostPort(u.Host, strings.ToLower(u.Scheme)) != normalizeHostPort(r.Host, reqScheme) {
+			return false
+		}
+	}
+	return true
+}
+
+// Handler wraps the HTTP mux with a Captive Portal redirect while the Setup Hotspot is active,
+// CSRF protection and request size bounds on API endpoints, and optional session authentication
+// when Dashboard Password/PIN is enabled.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
+
+		if strings.HasPrefix(p, "/api/") {
+			if !csrfAllowed(r) {
+				writeError(w, http.StatusForbidden, "cross-origin request blocked")
+				return
+			}
+			// Bound all JSON/control API bodies to 1 MiB (uploads handle their own streaming limits)
+			if r.Body != nil && p != "/api/media/upload" && p != "/api/media/lockchime" {
+				r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			}
+		}
+
 		if s.wifiMgr != nil && s.wifiMgr.IsHotspotActive() {
 			allowed := p == "/setup" ||
 				strings.HasPrefix(p, "/api/wifi/") ||
@@ -279,6 +347,26 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
+
+	// Lock server-owned paths, executable binaries, runtime flags, and auth state so
+	// PUT /api/config cannot hijack subprocess binaries, escape data_dir, or bypass password auth.
+	existing := s.store.Get()
+	next.Auth = existing.Auth
+	next.Device.DataDir = existing.Device.DataDir
+	next.Device.ListenAddr = existing.Device.ListenAddr
+	next.Device.MockMode = existing.Device.MockMode
+	next.Storage.ImagePath = existing.Storage.ImagePath
+	next.Storage.MountPoint = existing.Storage.MountPoint
+	next.Storage.MockMediaDir = existing.Storage.MockMediaDir
+	next.Media.ImagePath = existing.Media.ImagePath
+	next.Media.MountPoint = existing.Media.MountPoint
+	next.Media.StagingDir = existing.Media.StagingDir
+	next.Media.MockMediaDir = existing.Media.MockMediaDir
+	next.Media.FFmpegBinary = existing.Media.FFmpegBinary
+	next.Media.YtDlpBinary = existing.Media.YtDlpBinary
+	next.Sync.RcloneBinary = existing.Sync.RcloneBinary
+	next.Sync.RcloneConfigPath = existing.Sync.RcloneConfigPath
+
 	if err := s.store.Update(next); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -539,6 +627,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, _ *http.Request) {
 		"logs":      s.logger.Recent(300),
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="sentryvault-diagnostics.json"`)
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, bundle)
 }
 
@@ -1084,14 +1173,29 @@ func (s *Server) handleABSBrowse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"books": books})
 }
 
+var safeABSIDRe = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
+
+func sanitizeCoverContentType(raw string) string {
+	mt, _, err := mime.ParseMediaType(strings.TrimSpace(raw))
+	if err != nil {
+		return "image/jpeg"
+	}
+	switch strings.ToLower(mt) {
+	case "image/jpeg", "image/png", "image/webp", "image/gif":
+		return strings.ToLower(mt)
+	default:
+		return "image/jpeg"
+	}
+}
+
 func (s *Server) handleABSCover(w http.ResponseWriter, r *http.Request) {
 	if s.absGrabber == nil {
 		http.NotFound(w, r)
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if id == "" {
-		http.NotFound(w, r)
+	if id == "" || !safeABSIDRe.MatchString(id) || strings.Contains(id, "..") {
+		http.Error(w, "invalid cover id", http.StatusBadRequest)
 		return
 	}
 	data, ct, err := s.absGrabber.FetchCover(r.Context(), id)
@@ -1099,11 +1203,9 @@ func (s *Server) handleABSCover(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if ct == "" {
-		ct = "image/jpeg"
-	}
-	w.Header().Set("Content-Type", ct)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Content-Type", sanitizeCoverContentType(ct))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
