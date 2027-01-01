@@ -14,6 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
+  <link href="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@5.1.0/dist/maplibre-gl.js" defer></script>
   <script>
     (function () {
       var saved = localStorage.getItem("sv-theme");
@@ -997,16 +999,26 @@
     .cam-map-loc { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font-size: 0.8rem; color: #e4e4e7; }
     .cam-map-loc span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cam-map-box {
-      position: relative; width: 100%; height: 176px; border-radius: 10px;
-      overflow: hidden; background: #181c24; isolation: isolate;
+      position: relative; width: 100%; height: 210px; border-radius: 10px;
+      overflow: hidden; background: #11141c; isolation: isolate;
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
+    .cam-map-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+    .cam-map-box .maplibregl-ctrl-bottom-left,
+    .cam-map-box .maplibregl-ctrl-bottom-right,
+    .evmap-stage .maplibregl-ctrl-bottom-left,
+    .evmap-stage .maplibregl-ctrl-bottom-right { display: none !important; }
     .cam-map-tiles {
-      position: absolute; left: 50%; top: 50%; width: 768px; height: 768px;
-      display: grid; grid-template-columns: repeat(3, 256px); grid-template-rows: repeat(3, 256px);
-      pointer-events: none; user-select: none;
+      position: absolute; inset: 0;
+      pointer-events: none; user-select: none; z-index: 1;
+      filter: invert(92%) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.55);
     }
-    .cam-map-tiles img { width: 256px; height: 256px; display: block; object-fit: cover; }
+    .cam-map-tiles img { position: absolute; width: 256px; height: 256px; display: block; object-fit: cover; }
+    .evmap-tiles {
+      position: absolute; inset: 0; pointer-events: none; z-index: 1;
+      filter: invert(92%) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.55);
+    }
+    .evmap-gl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; }
     .cam-map-pin {
       position: absolute; left: 50%; top: 50%; transform: translate(-50%, -88%);
       z-index: 3; pointer-events: none; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
@@ -1118,7 +1130,6 @@
     @media (max-width: 720px) {
       .evmap-stage { height: 58vh; min-height: 360px; max-height: 520px; }
     }
-    .evmap-tiles { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
     .evmap-tiles img {
       position: absolute; width: 256px; height: 256px; display: block;
       pointer-events: none; user-select: none; -webkit-user-drag: none;
@@ -1685,9 +1696,10 @@
                   </div>
                 </div>
                 <div id="viewerMapBox" class="cam-map-box">
+                  <div id="viewerMapGL" class="cam-map-gl"></div>
                   <div id="viewerMapTiles" class="cam-map-tiles"></div>
-                  <div class="cam-map-pulse"></div>
-                  <svg class="cam-map-pin" width="28" height="34" viewBox="0 0 28 34" fill="none">
+                  <div id="viewerMapFallbackPin" class="cam-map-pulse" style="display:none"></div>
+                  <svg id="viewerMapFallbackSvg" class="cam-map-pin" style="display:none" width="28" height="34" viewBox="0 0 28 34" fill="none">
                     <path d="M14 1C6.82 1 1 6.82 1 14c0 9.6 13 19 13 19s13-9.4 13-19C27 6.82 21.18 1 14 1z" fill="#FF3B30" stroke="#FFFFFF" stroke-width="2"/>
                     <circle cx="14" cy="13.5" r="4.5" fill="#FFFFFF"/>
                   </svg>
@@ -1695,7 +1707,7 @@
                     <button type="button" title="Zoom in" onclick="zoomViewerMap(1)">+</button>
                     <button type="button" title="Zoom out" onclick="zoomViewerMap(-1)">−</button>
                   </div>
-                  <span id="viewerMapCoords" class="cam-map-attr">© OSM · CARTO</span>
+                  <span id="viewerMapCoords" class="cam-map-attr">© OpenStreetMap · OpenFreeMap</span>
                 </div>
               </div>
             </div>
@@ -1732,6 +1744,7 @@
               </div>
 
               <div id="evMapStage" class="evmap-stage">
+                <div id="evMapGL" class="evmap-gl"></div>
                 <div id="evMapTiles" class="evmap-tiles"></div>
                 <div id="evMapPins" class="evmap-pins"></div>
                 <div id="evMapEmpty" class="evmap-empty">
@@ -4240,42 +4253,303 @@
       const btn = document.getElementById("vPlayBtn");
       if (btn) btn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
     }
+    // ─── Sleek Tesla-Style Dark Navigation Vector Style (100% OpenStreetMap via OpenFreeMap, ZERO buildings) ───
+    function buildTeslaDarkMapStyle() {
+      const roadNameField = ["coalesce", ["get", "name_en"], ["get", "name"]];
+      const placeNameField = ["coalesce", ["get", "name_en"], ["get", "name"]];
+      return {
+        version: 8,
+        sources: {
+          openmaptiles: {
+            type: "vector",
+            url: "https://tiles.openfreemap.org/planet",
+          },
+        },
+        glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+        layers: [
+          { id: "background", type: "background", paint: { "background-color": "#11141c" } },
+          {
+            id: "park", type: "fill", source: "openmaptiles", "source-layer": "park",
+            filter: ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false],
+            paint: { "fill-color": "#141d1a" },
+          },
+          {
+            id: "wood", type: "fill", source: "openmaptiles", "source-layer": "landcover", minzoom: 10,
+            filter: ["all", ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false], ["==", ["get", "class"], "wood"]],
+            paint: { "fill-color": "#131c19", "fill-opacity": 0.7 },
+          },
+          {
+            id: "water", type: "fill", source: "openmaptiles", "source-layer": "water",
+            filter: ["all", ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false], ["!=", ["get", "brunnel"], "tunnel"]],
+            paint: { "fill-color": "#090f1a", "fill-antialias": true },
+          },
+          {
+            id: "waterway", type: "line", source: "openmaptiles", "source-layer": "waterway",
+            filter: ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false],
+            paint: { "line-color": "#101b2e", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 0.8, 16, 2.5] },
+          },
+          {
+            id: "aeroway_runway", type: "line", source: "openmaptiles", "source-layer": "aeroway", minzoom: 11,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "runway"]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#1e2536", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 11, 3, 16, 24] },
+          },
+          {
+            id: "road_path", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 15,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "path"]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#1d2230", "line-width": ["interpolate", ["linear"], ["zoom"], 15, 0.8, 18, 2.2] },
+          },
+          {
+            id: "road_service", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 14,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["match", ["get", "class"], ["service", "track"], true, false]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#202635", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 14, 1, 18, 6] },
+          },
+          {
+            id: "road_minor", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 11,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "minor"]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#272f42", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, 0.7, 14, 2.2, 18, 11] },
+          },
+          {
+            id: "road_major_casing", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 9,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["match", ["get", "class"], ["primary", "secondary", "tertiary", "trunk"], true, false]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#191e2b", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 9, 2.2, 14, 6.5, 18, 18] },
+          },
+          {
+            id: "road_major", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 8,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["match", ["get", "class"], ["primary", "secondary", "tertiary", "trunk"], true, false]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#384259", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 8, 1, 14, 4.8, 18, 15] },
+          },
+          {
+            id: "road_motorway_casing", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 5,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "motorway"]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#1c2338", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 5, 1.5, 12, 6, 18, 22] },
+          },
+          {
+            id: "road_motorway", type: "line", source: "openmaptiles", "source-layer": "transportation", minzoom: 4,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["==", ["get", "class"], "motorway"]],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#4f5f8c", "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 4, 0.9, 12, 4.2, 18, 18] },
+          },
+          {
+            id: "boundary_country", type: "line", source: "openmaptiles", "source-layer": "boundary",
+            filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1]],
+            paint: { "line-color": "#2b3347", "line-width": 1.2 },
+          },
+          {
+            id: "road_label_minor", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name", minzoom: 14,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["match", ["get", "class"], ["minor", "service", "track"], true, false]],
+            layout: {
+              "symbol-placement": "line",
+              "symbol-spacing": 260,
+              "text-field": roadNameField,
+              "text-font": ["Noto Sans Regular"],
+              "text-rotation-alignment": "map",
+              "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10.5, 17, 12.5],
+            },
+            paint: { "text-color": "#a8b3c9", "text-halo-color": "#11141c", "text-halo-width": 1.8 },
+          },
+          {
+            id: "road_label_major", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name", minzoom: 11.5,
+            filter: ["all", ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false], ["match", ["get", "class"], ["primary", "secondary", "tertiary", "trunk", "motorway"], true, false]],
+            layout: {
+              "symbol-placement": "line",
+              "symbol-spacing": 280,
+              "text-field": roadNameField,
+              "text-font": ["Noto Sans Bold"],
+              "text-rotation-alignment": "map",
+              "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 11, 16, 13],
+            },
+            paint: { "text-color": "#e5ebfa", "text-halo-color": "#11141c", "text-halo-width": 2 },
+          },
+          {
+            id: "road_route_numbers", type: "symbol", source: "openmaptiles", "source-layer": "transportation_name", minzoom: 9,
+            filter: ["all", ["has", "ref"], ["<=", ["get", "ref_length"], 6], ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false]],
+            layout: {
+              "symbol-placement": "line",
+              "symbol-spacing": 240,
+              "text-field": ["to-string", ["get", "ref"]],
+              "text-font": ["Noto Sans Bold"],
+              "text-rotation-alignment": "viewport",
+              "text-size": ["interpolate", ["linear"], ["zoom"], 9, 10, 14, 11.5],
+            },
+            paint: { "text-color": "#93c5fd", "text-halo-color": "#161d2e", "text-halo-width": 2.4 },
+          },
+          {
+            id: "place_suburb", type: "symbol", source: "openmaptiles", "source-layer": "place", minzoom: 11.5, maxzoom: 16,
+            filter: ["match", ["get", "class"], ["suburb", "neighbourhood", "quarter"], true, false],
+            layout: {
+              "text-field": placeNameField,
+              "text-font": ["Noto Sans Regular"],
+              "text-transform": "uppercase",
+              "text-letter-spacing": 0.08,
+              "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 10, 15, 11.5],
+            },
+            paint: { "text-color": "#7b869e", "text-halo-color": "#11141c", "text-halo-width": 1.6 },
+          },
+          {
+            id: "place_town", type: "symbol", source: "openmaptiles", "source-layer": "place", minzoom: 7, maxzoom: 15,
+            filter: ["match", ["get", "class"], ["town", "village"], true, false],
+            layout: {
+              "text-field": placeNameField,
+              "text-font": ["Noto Sans Regular"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 7, 10.5, 12, 13],
+            },
+            paint: { "text-color": "#cbd5e1", "text-halo-color": "#11141c", "text-halo-width": 1.8 },
+          },
+          {
+            id: "place_city", type: "symbol", source: "openmaptiles", "source-layer": "place", minzoom: 3, maxzoom: 14,
+            filter: ["==", ["get", "class"], "city"],
+            layout: {
+              "text-field": placeNameField,
+              "text-font": ["Noto Sans Bold"],
+              "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 10, 15.5],
+            },
+            paint: { "text-color": "#f1f5f9", "text-halo-color": "#11141c", "text-halo-width": 2 },
+          },
+        ],
+      };
+    }
+
+    function hasMapLibre() {
+      return typeof window.maplibregl !== "undefined" && typeof window.maplibregl.Map === "function";
+    }
+
+    let viewerGLMap = null, viewerGLReady = false;
     function toggleViewerMap() {
       viewerMapHidden = !viewerMapHidden;
       const box = document.getElementById("viewerMapBox");
       const btn = document.getElementById("viewerMapToggleBtn");
       if (box) box.style.display = viewerMapHidden ? "none" : "block";
       if (btn) btn.textContent = viewerMapHidden ? "Show" : "Hide";
+      if (!viewerMapHidden) {
+        if (viewerGLMap) requestAnimationFrame(() => viewerGLMap.resize());
+        else if (viewerMapLat !== null && viewerMapLon !== null) renderViewerMapFallback(viewerMapLat, viewerMapLon, viewerMapZoom);
+      }
     }
     function zoomViewerMap(delta) {
+      if (viewerGLMap) {
+        const nextZ = Math.max(11, Math.min(18, viewerGLMap.getZoom() + delta));
+        viewerGLMap.zoomTo(nextZ, { duration: 200 });
+        viewerMapZoom = Math.round(nextZ);
+        return;
+      }
       viewerMapZoom = Math.max(13, Math.min(18, viewerMapZoom + delta));
-      if (viewerMapLat !== null && viewerMapLon !== null) renderViewerMapTiles(viewerMapLat, viewerMapLon, viewerMapZoom);
+      if (viewerMapLat !== null && viewerMapLon !== null) renderViewerMapFallback(viewerMapLat, viewerMapLon, viewerMapZoom);
     }
-    function renderViewerMapTiles(lat, lon, z) {
+    function renderViewerMapFallback(lat, lon, z) {
+      const box = document.getElementById("viewerMapBox");
       const tilesEl = document.getElementById("viewerMapTiles");
-      if (!tilesEl) return;
+      if (!tilesEl || !box) return;
+      const pinP = document.getElementById("viewerMapFallbackPin");
+      const pinS = document.getElementById("viewerMapFallbackSvg");
+      if (pinP) pinP.style.display = "block";
+      if (pinS) pinS.style.display = "block";
+      const w = box.clientWidth || 640, h = box.clientHeight || 210;
       const n = Math.pow(2, z);
-      const fx = ((lon + 180) / 360) * n;
-      const latRad = (lat * Math.PI) / 180;
-      const fy = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
-      const cx = Math.floor(fx), cy = Math.floor(fy);
-      const ox = (fx - cx) * 256, oy = (fy - cy) * 256;
-      tilesEl.style.marginLeft = `${-(256 + ox).toFixed(1)}px`;
-      tilesEl.style.marginTop = `${-(256 + oy).toFixed(1)}px`;
-
+      const cPx = evMapLatLonToPx(lat, lon, z);
+      const topLeftX = cPx.x - w / 2, topLeftY = cPx.y - h / 2;
+      const startTX = Math.floor(topLeftX / 256), endTX = Math.floor((topLeftX + w) / 256);
+      const startTY = Math.floor(topLeftY / 256), endTY = Math.floor((topLeftY + h) / 256);
       let html = "";
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const tx = ((cx + dx) % n + n) % n;
-          const ty = cy + dy;
-          if (ty < 0 || ty >= n) { html += "<div></div>"; continue; }
-          const primary = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
-          const fallback = `https://a.tile.openstreetmap.fr/hot/${z}/${tx}/${ty}.png`;
-          html += `<img src="${primary}" alt="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallback}';}else{this.style.visibility='hidden';}" />`;
+      for (let ty = startTY; ty <= endTY; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const py = Math.round(ty * 256 - topLeftY);
+        for (let tx = startTX; tx <= endTX; tx++) {
+          const px = Math.round(tx * 256 - topLeftX);
+          const wrapX = ((tx % n) + n) % n;
+          const primary = `https://tile.openstreetmap.org/${z}/${wrapX}/${ty}.png`;
+          const fallback = `https://a.tile.openstreetmap.fr/hot/${z}/${wrapX}/${ty}.png`;
+          html += `<img src="${primary}" alt="" style="left:${px}px;top:${py}px" loading="lazy" referrerpolicy="no-referrer-when-downgrade" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallback}';}else{this.style.visibility='hidden';}" />`;
         }
       }
       tilesEl.innerHTML = html;
       document.getElementById("viewerMapCoords").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} · © OSM`;
+    }
+    function setViewerGLPoint(lat, lon) {
+      if (!viewerGLMap || !viewerGLReady) return;
+      const src = viewerGLMap.getSource("viewer-point");
+      if (src) {
+        src.setData({
+          type: "FeatureCollection",
+          features: [{ type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] }, properties: {} }],
+        });
+      }
+    }
+    function ensureViewerGLMap(lat, lon) {
+      if (!hasMapLibre()) return false;
+      const el = document.getElementById("viewerMapGL");
+      if (!el) return false;
+      if (!viewerGLMap) {
+        try {
+          viewerGLMap = new maplibregl.Map({
+            container: el,
+            style: buildTeslaDarkMapStyle(),
+            center: [lon, lat],
+            zoom: viewerMapZoom,
+            dragRotate: false,
+            pitchWithRotate: false,
+            touchPitch: false,
+            attributionControl: false,
+          });
+          viewerGLMap.on("load", () => {
+            viewerGLReady = true;
+            viewerGLMap.addSource("viewer-point", {
+              type: "geojson",
+              data: {
+                type: "FeatureCollection",
+                features: [{
+                  type: "Feature",
+                  geometry: { type: "Point", coordinates: [viewerMapLon ?? lon, viewerMapLat ?? lat] },
+                  properties: {},
+                }],
+              },
+            });
+            viewerGLMap.addLayer({
+              id: "viewer-point-halo",
+              type: "circle",
+              source: "viewer-point",
+              paint: {
+                "circle-radius": 18,
+                "circle-color": "rgba(255,59,48,0.28)",
+                "circle-stroke-width": 2,
+                "circle-stroke-color": "rgba(255,59,48,0.85)",
+              },
+            });
+            viewerGLMap.addLayer({
+              id: "viewer-point-dot",
+              type: "circle",
+              source: "viewer-point",
+              paint: {
+                "circle-radius": 8.5,
+                "circle-color": "#ff3b30",
+                "circle-stroke-width": 2.5,
+                "circle-stroke-color": "#ffffff",
+              },
+            });
+          });
+        } catch (e) {
+          viewerGLMap = null;
+          return false;
+        }
+      } else {
+        viewerGLMap.jumpTo({ center: [lon, lat], zoom: viewerMapZoom });
+        setViewerGLPoint(lat, lon);
+      }
+      const tilesEl = document.getElementById("viewerMapTiles");
+      if (tilesEl) tilesEl.innerHTML = "";
+      const pinP = document.getElementById("viewerMapFallbackPin");
+      const pinS = document.getElementById("viewerMapFallbackSvg");
+      if (pinP) pinP.style.display = "none";
+      if (pinS) pinS.style.display = "none";
+      document.getElementById("viewerMapCoords").textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)} · © OpenStreetMap`;
+      requestAnimationFrame(() => viewerGLMap && viewerGLMap.resize());
+      return true;
     }
     function updateViewerMap(ev) {
       const card = document.getElementById("viewerMapCard");
@@ -4290,15 +4564,20 @@
       }
       viewerMapLat = lat; viewerMapLon = lon;
       card.style.display = "block";
+      box.style.display = viewerMapHidden ? "none" : "block";
+      document.getElementById("viewerMapToggleBtn").textContent = viewerMapHidden ? "Show" : "Hide";
       const loc = [ev.street, ev.city].filter(Boolean).join(", ");
       lbl.textContent = loc || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
       ext.href = ev.map_url || `https://maps.google.com/?q=${lat},${lon}`;
-      renderViewerMapTiles(lat, lon, viewerMapZoom);
-      box.style.display = viewerMapHidden ? "none" : "block";
-      document.getElementById("viewerMapToggleBtn").textContent = viewerMapHidden ? "Show" : "Hide";
+      if (!viewerMapHidden) {
+        if (!ensureViewerGLMap(lat, lon)) {
+          renderViewerMapFallback(lat, lon, viewerMapZoom);
+        }
+      }
     }
 
-    // ─── All-Events Interactive Map View (Zero-Dependency Web Mercator + Clustering) ───
+    // ─── All-Events Interactive Map View (MapLibre Vector + GPU Clustering + Offline Fallback) ───
+    let evGLMap = null, evGLReady = false;
     let evMapFilter = "all";
     let evMapCenterLat = 37.3861, evMapCenterLon = -122.0839, evMapZoom = 12;
     let evMapFittedOnce = false;
@@ -4306,6 +4585,179 @@
     let evMapClusters = [];
     let evMapWired = false;
     let evMapRaf = 0;
+
+    function buildEvMapGeoJSON(items) {
+      const selIdx = evMapSelected?.type === "single" ? evMapSelected.origIdx : (!evMapSelected ? viewerEventIdx : -1);
+      return {
+        type: "FeatureCollection",
+        features: items.map(it => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [it.lon, it.lat] },
+          properties: {
+            origIdx: it.origIdx,
+            isSentry: it.ev.folder_type === "SentryClips" ? 1 : 0,
+            isSelected: it.origIdx === selIdx ? 1 : 0,
+          },
+        })),
+      };
+    }
+
+    function ensureEvGLMap(items, autoFit) {
+      if (!hasMapLibre()) return false;
+      const el = document.getElementById("evMapGL");
+      if (!el) return false;
+      if (!evGLMap) {
+        try {
+          evGLMap = new maplibregl.Map({
+            container: el,
+            style: buildTeslaDarkMapStyle(),
+            center: [evMapCenterLon, evMapCenterLat],
+            zoom: evMapZoom,
+            dragRotate: false,
+            pitchWithRotate: false,
+            touchPitch: false,
+            attributionControl: false,
+          });
+          evGLMap.on("load", () => {
+            evGLReady = true;
+            evGLMap.addSource("ev-points", {
+              type: "geojson",
+              data: buildEvMapGeoJSON(getMappedViewerEvents(evMapFilter)),
+              cluster: true,
+              clusterMaxZoom: 15,
+              clusterRadius: 44,
+              clusterProperties: {
+                sentryCount: ["+", ["case", ["==", ["get", "isSentry"], 1], 1, 0]],
+              },
+            });
+            evGLMap.addLayer({
+              id: "ev-clusters",
+              type: "circle",
+              source: "ev-points",
+              filter: ["has", "point_count"],
+              paint: {
+                "circle-color": ["case", [">", ["get", "sentryCount"], 0], "#e53935", "#5266eb"],
+                "circle-radius": ["step", ["get", "point_count"], 18, 10, 22, 30, 26],
+                "circle-stroke-width": 2.5,
+                "circle-stroke-color": "#ffffff",
+              },
+            });
+            evGLMap.addLayer({
+              id: "ev-cluster-count",
+              type: "symbol",
+              source: "ev-points",
+              filter: ["has", "point_count"],
+              layout: {
+                "text-field": ["get", "point_count_abbreviated"],
+                "text-font": ["Noto Sans Bold"],
+                "text-size": 12.5,
+              },
+              paint: { "text-color": "#ffffff" },
+            });
+            evGLMap.addLayer({
+              id: "ev-unclustered-halo",
+              type: "circle",
+              source: "ev-points",
+              filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "isSelected"], 1]],
+              paint: {
+                "circle-radius": 18,
+                "circle-color": ["case", ["==", ["get", "isSentry"], 1], "rgba(255,59,48,0.28)", "rgba(82,102,235,0.32)"],
+                "circle-stroke-width": 2,
+                "circle-stroke-color": ["case", ["==", ["get", "isSentry"], 1], "rgba(255,59,48,0.85)", "rgba(129,140,248,0.9)"],
+              },
+            });
+            evGLMap.addLayer({
+              id: "ev-unclustered",
+              type: "circle",
+              source: "ev-points",
+              filter: ["!", ["has", "point_count"]],
+              paint: {
+                "circle-color": ["case", ["==", ["get", "isSentry"], 1], "#ff3b30", "#5266eb"],
+                "circle-radius": ["case", ["==", ["get", "isSelected"], 1], 9.5, 7.5],
+                "circle-stroke-width": 2.5,
+                "circle-stroke-color": "#ffffff",
+              },
+            });
+
+            evGLMap.on("mouseenter", "ev-clusters", () => { evGLMap.getCanvas().style.cursor = "pointer"; });
+            evGLMap.on("mouseleave", "ev-clusters", () => { evGLMap.getCanvas().style.cursor = ""; });
+            evGLMap.on("mouseenter", "ev-unclustered", () => { evGLMap.getCanvas().style.cursor = "pointer"; });
+            evGLMap.on("mouseleave", "ev-unclustered", () => { evGLMap.getCanvas().style.cursor = ""; });
+
+            evGLMap.on("click", "ev-unclustered", e => {
+              const f = e.features && e.features[0];
+              if (!f) return;
+              evMapSelected = { type: "single", origIdx: Number(f.properties.origIdx) };
+              syncEvGLSource();
+              renderEvMapSheet();
+            });
+            evGLMap.on("click", "ev-clusters", async e => {
+              const f = e.features && e.features[0];
+              if (!f) return;
+              const clusterId = f.properties.cluster_id;
+              const src = evGLMap.getSource("ev-points");
+              if (!src) return;
+              try {
+                const leaves = await src.getClusterLeaves(clusterId, 100, 0);
+                const leafItems = (leaves || []).map(lf => {
+                  const idx = Number(lf.properties.origIdx);
+                  const ev = viewerEvents[idx];
+                  const [lon, lat] = lf.geometry.coordinates;
+                  return ev ? { ev, origIdx: idx, lat, lon } : null;
+                }).filter(Boolean);
+                let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+                for (const it of leafItems) {
+                  if (it.lat < minLat) minLat = it.lat;
+                  if (it.lat > maxLat) maxLat = it.lat;
+                  if (it.lon < minLon) minLon = it.lon;
+                  if (it.lon > maxLon) maxLon = it.lon;
+                }
+                const spread = Math.max(maxLat - minLat, maxLon - minLon);
+                if (evGLMap.getZoom() < 15.5 && spread > 0.00035) {
+                  const expZoom = await src.getClusterExpansionZoom(clusterId);
+                  evGLMap.easeTo({ center: f.geometry.coordinates, zoom: Math.min(17, expZoom + 0.5), duration: 350 });
+                  evMapSelected = null;
+                  renderEvMapSheet();
+                } else {
+                  evMapSelected = { type: "cluster", items: leafItems, lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2 };
+                  renderEvMapSheet();
+                }
+              } catch {}
+            });
+            evGLMap.on("click", e => {
+              const hits = evGLMap.queryRenderedFeatures(e.point, { layers: ["ev-clusters", "ev-unclustered"] });
+              if (!hits.length && evMapSelected) {
+                evMapSelected = null;
+                syncEvGLSource();
+                renderEvMapSheet();
+              }
+            });
+
+            if (autoFit) fitAllEventsMap();
+          });
+        } catch (e) {
+          evGLMap = null;
+          return false;
+        }
+      }
+      const tilesEl = document.getElementById("evMapTiles");
+      const pinsEl = document.getElementById("evMapPins");
+      if (tilesEl) tilesEl.innerHTML = "";
+      if (pinsEl) pinsEl.innerHTML = "";
+      if (evGLReady) {
+        syncEvGLSource(items);
+        if (autoFit) fitAllEventsMap();
+      }
+      requestAnimationFrame(() => evGLMap && evGLMap.resize());
+      return true;
+    }
+
+    function syncEvGLSource(items) {
+      if (!evGLMap || !evGLReady) return;
+      const src = evGLMap.getSource("ev-points");
+      if (!src) return;
+      src.setData(buildEvMapGeoJSON(items || getMappedViewerEvents(evMapFilter)));
+    }
 
     function evMapLatLonToPx(lat, lon, z) {
       const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
@@ -4361,7 +4813,10 @@
         evMapZoom = 15;
         evMapFittedOnce = true;
         evMapSelected = { type: "single", origIdx: viewerEventIdx };
-        requestAnimationFrame(() => renderAllEventsMap(false));
+        requestAnimationFrame(() => {
+          renderAllEventsMap(false);
+          if (evGLMap) evGLMap.easeTo({ center: [lon, lat], zoom: 15.5, duration: 350 });
+        });
       }
     }
     function onOpenAllEventsMap() {
@@ -4377,6 +4832,19 @@
       const items = getMappedViewerEvents(evMapFilter);
       if (!items.length || !stage) {
         renderAllEventsMap(false);
+        return;
+      }
+      if (evGLMap) {
+        syncEvGLSource(items);
+        if (items.length === 1) {
+          evGLMap.easeTo({ center: [items[0].lon, items[0].lat], zoom: 16, duration: 350 });
+        } else {
+          const bounds = new maplibregl.LngLatBounds([items[0].lon, items[0].lat], [items[0].lon, items[0].lat]);
+          for (const it of items) bounds.extend([it.lon, it.lat]);
+          evGLMap.fitBounds(bounds, { padding: 56, maxZoom: 16, duration: 420 });
+        }
+        evMapFittedOnce = true;
+        renderEvMapSheet();
         return;
       }
       if (items.length === 1) {
@@ -4415,6 +4883,11 @@
       renderAllEventsMap(false);
     }
     function zoomAllEventsMap(delta, anchorX, anchorY) {
+      if (evGLMap) {
+        const nextZ = Math.max(2, Math.min(18, evGLMap.getZoom() + delta));
+        evGLMap.zoomTo(nextZ, { duration: 200 });
+        return;
+      }
       const nextZ = Math.max(2, Math.min(18, evMapZoom + delta));
       if (nextZ === evMapZoom) return;
       const stage = document.getElementById("evMapStage");
@@ -4551,6 +5024,7 @@
       if (!items.length) {
         tilesEl.innerHTML = "";
         pinsEl.innerHTML = "";
+        if (evGLMap && evGLReady) syncEvGLSource([]);
         if (emptyEl) {
           emptyEl.style.display = "flex";
           document.getElementById("evMapEmptyMsg").textContent = viewerEvents.length
@@ -4562,6 +5036,12 @@
         return;
       }
       if (emptyEl) emptyEl.style.display = "none";
+
+      // Prefer sleek GPU-accelerated MapLibre + OpenFreeMap dark street vector map
+      if (ensureEvGLMap(items, autoFit)) {
+        renderEvMapSheet();
+        return;
+      }
 
       if (autoFit) {
         fitAllEventsMap();
@@ -4674,6 +5154,12 @@
           return;
         }
         if (ev.target.closest("[data-evmap-zoomcluster]") && evMapSelected?.type === "cluster") {
+          if (evGLMap) {
+            evGLMap.easeTo({ center: [evMapSelected.lon, evMapSelected.lat], zoom: Math.min(18, evGLMap.getZoom() + 2), duration: 350 });
+            evMapSelected = null;
+            renderEvMapSheet();
+            return;
+          }
           evMapCenterLat = evMapSelected.lat;
           evMapCenterLon = evMapSelected.lon;
           evMapZoom = Math.min(18, evMapZoom + 2);
@@ -4692,6 +5178,7 @@
       let dragging = false, moved = false, startX = 0, startY = 0, startCenterPx = null, pinchStartDist = 0;
 
       stage.addEventListener("pointerdown", e => {
+        if (evGLMap) return;
         if (e.target.closest(".evmap-sheet") || e.target.closest(".evmap-controls") || e.target.closest("[data-evmap-cidx]")) return;
         activePts.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch {}
@@ -4752,6 +5239,7 @@
       // Mouse wheel zoom centered on cursor
       let lastWheel = 0;
       stage.addEventListener("wheel", e => {
+        if (evGLMap) return;
         if (e.target.closest(".evmap-sheet")) return;
         e.preventDefault();
         const now = Date.now();
@@ -4763,6 +5251,7 @@
 
       // Double-click zoom in at click point
       stage.addEventListener("dblclick", e => {
+        if (evGLMap) return;
         if (e.target.closest(".evmap-sheet") || e.target.closest(".evmap-controls")) return;
         const rect = stage.getBoundingClientRect();
         zoomAllEventsMap(1, e.clientX - rect.left, e.clientY - rect.top);
@@ -4770,8 +5259,10 @@
 
       // Keep map crisp on orientation change / resize
       window.addEventListener("resize", () => {
+        if (viewerGLMap && !viewerMapHidden) viewerGLMap.resize();
         if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
-          renderAllEventsMap(false);
+          if (evGLMap) evGLMap.resize();
+          else renderAllEventsMap(false);
         }
       });
     }
