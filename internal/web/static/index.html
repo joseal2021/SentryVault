@@ -1089,6 +1089,121 @@
       cursor: pointer; text-align: left; transition: background 0.14s, border-color 0.14s;
     }
     .dl-opt-btn:hover { background: var(--hover-bg); border-color: var(--primary); }
+
+    /* ─── All-Events Interactive Map View ─── */
+    .evmap-card {
+      background: #0f0f0f; color: #ffffff; border-radius: 16px;
+      padding: 14px 16px 16px; margin-bottom: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .evmap-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .evmap-legend {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      font-size: 0.76rem; color: #a1a1aa;
+    }
+    .evmap-leg-item { display: inline-flex; align-items: center; gap: 5px; }
+    .evmap-dot { width: 9px; height: 9px; border-radius: 9999px; display: inline-block; }
+    .evmap-dot.sentry { background: #ff3b30; box-shadow: 0 0 0 2px rgba(255,59,48,0.28); }
+    .evmap-dot.saved { background: #5266eb; box-shadow: 0 0 0 2px rgba(82,102,235,0.32); }
+    .evmap-stage {
+      position: relative; width: 100%; height: 470px; border-radius: 12px;
+      overflow: hidden; background: #141821; isolation: isolate;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+    }
+    .evmap-stage.dragging { cursor: grabbing; }
+    @media (max-width: 720px) {
+      .evmap-stage { height: 58vh; min-height: 360px; max-height: 520px; }
+    }
+    .evmap-tiles { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+    .evmap-tiles img {
+      position: absolute; width: 256px; height: 256px; display: block;
+      pointer-events: none; user-select: none; -webkit-user-drag: none;
+    }
+    .evmap-pins { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+    .evmap-pin {
+      position: absolute; transform: translate(-50%, -100%);
+      padding: 0; margin: 0; border: none; background: transparent;
+      cursor: pointer; pointer-events: auto;
+      transition: transform 0.14s ease, filter 0.14s ease;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+      z-index: 5;
+    }
+    .evmap-pin:hover { transform: translate(-50%, -104%) scale(1.12); z-index: 9; }
+    .evmap-pin.selected { transform: translate(-50%, -106%) scale(1.22); z-index: 10; }
+    .evmap-pin-pulse {
+      position: absolute; left: 50%; bottom: 0; width: 26px; height: 26px;
+      transform: translate(-50%, 50%); border-radius: 9999px; pointer-events: none;
+      background: rgba(255, 59, 48, 0.34); border: 2px solid rgba(255, 59, 48, 0.85);
+      animation: pulse 1.5s infinite;
+    }
+    .evmap-pin.saved .evmap-pin-pulse {
+      background: rgba(82, 102, 235, 0.34); border-color: rgba(129, 140, 248, 0.9);
+    }
+    .evmap-cluster {
+      position: absolute; transform: translate(-50%, -50%);
+      min-width: 38px; height: 38px; padding: 0 9px; border-radius: 9999px;
+      border: 2.5px solid #ffffff; color: #ffffff;
+      font-family: inherit; font-size: 0.82rem; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; pointer-events: auto;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.52);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+      z-index: 6;
+    }
+    .evmap-cluster.sentry { background: linear-gradient(135deg, #ff453a, #d92d20); }
+    .evmap-cluster.saved { background: linear-gradient(135deg, #6375f5, #4255d8); }
+    .evmap-cluster:hover { transform: translate(-50%, -50%) scale(1.12); z-index: 9; }
+    .evmap-cluster.selected { transform: translate(-50%, -50%) scale(1.16); box-shadow: 0 0 0 5px rgba(255,255,255,0.28), 0 6px 18px rgba(0,0,0,0.6); z-index: 10; }
+    .evmap-controls {
+      position: absolute; top: 10px; right: 10px; z-index: 11;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .evmap-controls button {
+      width: 34px; height: 34px; border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 15, 20, 0.86); color: #ffffff;
+      font-size: 17px; line-height: 1; cursor: pointer;
+      display: grid; place-items: center;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      transition: background 0.12s;
+    }
+    .evmap-controls button:hover { background: rgba(34, 34, 44, 0.96); }
+    .evmap-controls button svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; }
+    .evmap-sheet {
+      position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 12;
+      background: rgba(18, 18, 24, 0.94); color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 13px;
+      padding: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      display: none;
+    }
+    .evmap-sheet.open { display: block; animation: fadeIn 0.14s ease; }
+    .evmap-single { display: flex; align-items: center; gap: 11px; flex-wrap: wrap; }
+    .evmap-thumb {
+      position: relative; width: 88px; height: 52px; border-radius: 8px;
+      overflow: hidden; background: #09090d; flex-shrink: 0;
+    }
+    .evmap-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .evmap-smeta { flex: 1; min-width: 150px; }
+    .evmap-stitle { font-size: 0.9rem; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .evmap-ssub { font-size: 0.76rem; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .evmap-sacts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .evmap-clist {
+      display: flex; flex-direction: column; gap: 4px;
+      max-height: 196px; overflow-y: auto; margin-top: 8px;
+      padding-right: 2px;
+    }
+    .evmap-empty {
+      position: absolute; inset: 0; z-index: 6;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; color: #a1a1aa;
+      background: rgba(15, 15, 20, 0.78);
+    }
     .dl-opt-btn .sub { margin: 2px 0 0; font-size: 0.74rem; }
     @media (max-width: 860px) {
       .cam-studio { padding: 12px 12px 14px; }
@@ -1483,8 +1598,9 @@
           </div>
 
           <div class="seg-bar">
-            <button class="seg-btn active" onclick="switchSub('dashcam','viewer',this)">Viewer</button>
-            <button class="seg-btn" onclick="switchSub('dashcam','events',this)">Event Ledger</button>
+            <button id="dashSubBtn_viewer" class="seg-btn active" onclick="switchSub('dashcam','viewer',this)">Viewer</button>
+            <button id="dashSubBtn_map" class="seg-btn" onclick="switchSub('dashcam','map',this)">Events Map</button>
+            <button id="dashSubBtn_events" class="seg-btn" onclick="switchSub('dashcam','events',this)">Event Ledger</button>
           </div>
 
           <div id="sub-dashcam-viewer" class="subview active">
@@ -1563,6 +1679,7 @@
                     <span id="viewerMapLabel">Recording location</span>
                   </div>
                   <div class="row" style="gap:6px">
+                    <button type="button" class="ms-chip" style="height:26px;padding:0 10px;font-size:0.74rem" onclick="openAllEventsMapAtCurrent()">All Events</button>
                     <a id="viewerMapExt" href="#" target="_blank" rel="noopener" class="ms-chip" style="height:26px;padding:0 10px;font-size:0.74rem;text-decoration:none">Maps ↗</a>
                     <button id="viewerMapToggleBtn" type="button" class="ms-chip" style="height:26px;padding:0 10px;font-size:0.74rem" onclick="toggleViewerMap()">Hide</button>
                   </div>
@@ -1596,6 +1713,45 @@
               <div id="viewerEventGroups"></div>
               <div id="viewerShowMoreWrap" style="display:none;text-align:center;margin-top:12px">
                 <button type="button" class="ms-chip" onclick="showMoreClipDays()" id="viewerShowMoreBtn">Show older days</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="sub-dashcam-map" class="subview">
+            <div class="evmap-card">
+              <div class="evmap-toolbar">
+                <div class="ms-chips" id="evMapFilters" style="margin-top:0">
+                  <button type="button" class="ms-chip active" data-mtype="all" onclick="setEvMapFilter('all')">All</button>
+                  <button type="button" class="ms-chip" data-mtype="SentryClips" onclick="setEvMapFilter('SentryClips')">Sentry</button>
+                  <button type="button" class="ms-chip" data-mtype="SavedClips" onclick="setEvMapFilter('SavedClips')">Saved</button>
+                </div>
+                <div class="row" style="gap:8px">
+                  <span id="evMapSummary" class="pill" style="font-size:0.74rem">0 mapped clips</span>
+                  <button type="button" class="ms-chip" style="height:28px;padding:0 11px;font-size:0.76rem" onclick="fitAllEventsMap()">Fit All</button>
+                </div>
+              </div>
+
+              <div id="evMapStage" class="evmap-stage">
+                <div id="evMapTiles" class="evmap-tiles"></div>
+                <div id="evMapPins" class="evmap-pins"></div>
+                <div id="evMapEmpty" class="evmap-empty">
+                  <div id="evMapEmptyMsg" style="font-size:0.9rem;max-width:300px">No GPS-tagged Sentry or Saved events found yet.</div>
+                </div>
+                <div class="evmap-controls">
+                  <button type="button" title="Zoom in" onclick="zoomAllEventsMap(1)">+</button>
+                  <button type="button" title="Zoom out" onclick="zoomAllEventsMap(-1)">−</button>
+                  <button type="button" title="Fit all pins" onclick="fitAllEventsMap()"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+                </div>
+                <span id="evMapAttr" class="cam-map-attr">© OpenStreetMap · Drag to pan, tap pin to watch</span>
+                <div id="evMapSheet" class="evmap-sheet"></div>
+              </div>
+
+              <div class="between" style="margin-top:10px;gap:8px">
+                <div class="evmap-legend">
+                  <span class="evmap-leg-item"><span class="evmap-dot sentry"></span> Sentry Event</span>
+                  <span class="evmap-leg-item"><span class="evmap-dot saved"></span> Saved Clip</span>
+                  <span class="evmap-leg-item">Tap any pin or cluster to preview &amp; play</span>
+                </div>
               </div>
             </div>
           </div>
@@ -2465,6 +2621,7 @@
       }
       document.getElementById(`sub-${section}-${sub}`).classList.add("active");
       if (sub === "events") loadEvents();
+      if (sub === "map") onOpenAllEventsMap();
       if (sub === "diag") { loadLogs(); loadYtDlpStatus(); }
       if (sub === "abs") loadABSState();
       if (sub === "tesla") loadTeslaStudio();
@@ -4141,6 +4298,484 @@
       document.getElementById("viewerMapToggleBtn").textContent = viewerMapHidden ? "Show" : "Hide";
     }
 
+    // ─── All-Events Interactive Map View (Zero-Dependency Web Mercator + Clustering) ───
+    let evMapFilter = "all";
+    let evMapCenterLat = 37.3861, evMapCenterLon = -122.0839, evMapZoom = 12;
+    let evMapFittedOnce = false;
+    let evMapSelected = null; // { type: 'single', origIdx } | { type: 'cluster', items: [...] }
+    let evMapClusters = [];
+    let evMapWired = false;
+    let evMapRaf = 0;
+
+    function evMapLatLonToPx(lat, lon, z) {
+      const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+      const scale = 256 * Math.pow(2, z);
+      const x = ((lon + 180) / 360) * scale;
+      const rad = (clampedLat * Math.PI) / 180;
+      const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * scale;
+      return { x, y };
+    }
+    function evMapPxToLatLon(wx, wy, z) {
+      const scale = 256 * Math.pow(2, z);
+      const lon = (wx / scale) * 360 - 180;
+      const n = Math.PI - (2 * Math.PI * wy) / scale;
+      const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      return { lat: Math.max(-85, Math.min(85, lat)), lon: ((lon + 540) % 360) - 180 };
+    }
+    function getMappedViewerEvents(filterType) {
+      const out = [];
+      for (let i = 0; i < viewerEvents.length; i++) {
+        const ev = viewerEvents[i];
+        const lat = parseFloat(ev?.est_lat), lon = parseFloat(ev?.est_lon);
+        if (isNaN(lat) || isNaN(lon)) continue;
+        if (filterType && filterType !== "all" && ev.folder_type !== filterType) continue;
+        out.push({ ev, origIdx: i, lat, lon });
+      }
+      return out;
+    }
+    function updateEvMapFilterCounts() {
+      const allMapped = getMappedViewerEvents("all");
+      const sentryCnt = allMapped.filter(x => x.ev.folder_type === "SentryClips").length;
+      const savedCnt = allMapped.filter(x => x.ev.folder_type === "SavedClips").length;
+      const fAll = document.querySelector('#evMapFilters [data-mtype="all"]');
+      const fSen = document.querySelector('#evMapFilters [data-mtype="SentryClips"]');
+      const fSav = document.querySelector('#evMapFilters [data-mtype="SavedClips"]');
+      if (fAll) fAll.textContent = `All (${allMapped.length})`;
+      if (fSen) fSen.textContent = `Sentry (${sentryCnt})`;
+      if (fSav) fSav.textContent = `Saved (${savedCnt})`;
+    }
+    function setEvMapFilter(t) {
+      evMapFilter = t;
+      evMapSelected = null;
+      document.querySelectorAll("#evMapFilters .ms-chip").forEach(b => b.classList.toggle("active", b.dataset.mtype === t));
+      fitAllEventsMap();
+    }
+    function openAllEventsMapAtCurrent() {
+      const btn = document.getElementById("dashSubBtn_map");
+      if (btn) switchSub("dashcam", "map", btn);
+      const ev = viewerEvents[viewerEventIdx];
+      const lat = parseFloat(ev?.est_lat), lon = parseFloat(ev?.est_lon);
+      if (!isNaN(lat) && !isNaN(lon)) {
+        evMapCenterLat = lat;
+        evMapCenterLon = lon;
+        evMapZoom = 15;
+        evMapFittedOnce = true;
+        evMapSelected = { type: "single", origIdx: viewerEventIdx };
+        requestAnimationFrame(() => renderAllEventsMap(false));
+      }
+    }
+    function onOpenAllEventsMap() {
+      initAllEventsMapInteraction();
+      if (!viewerEvents.length) {
+        loadViewerEvents().then(() => requestAnimationFrame(() => renderAllEventsMap(true)));
+      } else {
+        requestAnimationFrame(() => renderAllEventsMap(!evMapFittedOnce));
+      }
+    }
+    function fitAllEventsMap() {
+      const stage = document.getElementById("evMapStage");
+      const items = getMappedViewerEvents(evMapFilter);
+      if (!items.length || !stage) {
+        renderAllEventsMap(false);
+        return;
+      }
+      if (items.length === 1) {
+        evMapCenterLat = items[0].lat;
+        evMapCenterLon = items[0].lon;
+        evMapZoom = 16;
+        evMapFittedOnce = true;
+        renderAllEventsMap(false);
+        return;
+      }
+      let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+      for (const it of items) {
+        if (it.lat < minLat) minLat = it.lat;
+        if (it.lat > maxLat) maxLat = it.lat;
+        if (it.lon < minLon) minLon = it.lon;
+        if (it.lon > maxLon) maxLon = it.lon;
+      }
+      const w = Math.max(stage.clientWidth || 340, 260);
+      const h = Math.max(stage.clientHeight || 380, 260);
+      let chosenZ = 16;
+      if (Math.abs(maxLat - minLat) > 0.0002 || Math.abs(maxLon - minLon) > 0.0002) {
+        for (let z = 17; z >= 2; z--) {
+          const p1 = evMapLatLonToPx(maxLat, minLon, z);
+          const p2 = evMapLatLonToPx(minLat, maxLon, z);
+          if (Math.abs(p2.x - p1.x) <= w * 0.78 && Math.abs(p2.y - p1.y) <= h * 0.70) {
+            chosenZ = z;
+            break;
+          }
+          chosenZ = z;
+        }
+      }
+      evMapCenterLat = (minLat + maxLat) / 2;
+      evMapCenterLon = (minLon + maxLon) / 2;
+      evMapZoom = chosenZ;
+      evMapFittedOnce = true;
+      renderAllEventsMap(false);
+    }
+    function zoomAllEventsMap(delta, anchorX, anchorY) {
+      const nextZ = Math.max(2, Math.min(18, evMapZoom + delta));
+      if (nextZ === evMapZoom) return;
+      const stage = document.getElementById("evMapStage");
+      if (stage && typeof anchorX === "number" && typeof anchorY === "number") {
+        const w = stage.clientWidth || 340, h = stage.clientHeight || 380;
+        const cOld = evMapLatLonToPx(evMapCenterLat, evMapCenterLon, evMapZoom);
+        const targetLL = evMapPxToLatLon(cOld.x + (anchorX - w / 2), cOld.y + (anchorY - h / 2), evMapZoom);
+        const pNew = evMapLatLonToPx(targetLL.lat, targetLL.lon, nextZ);
+        const newCenter = evMapPxToLatLon(pNew.x - (anchorX - w / 2), pNew.y - (anchorY - h / 2), nextZ);
+        evMapCenterLat = newCenter.lat;
+        evMapCenterLon = newCenter.lon;
+      }
+      evMapZoom = nextZ;
+      renderAllEventsMap(false);
+    }
+    function clusterEvMapItems(items, stageW, stageH, cPx) {
+      const clusters = [];
+      const radiusSq = 38 * 38;
+      for (const it of items) {
+        const p = evMapLatLonToPx(it.lat, it.lon, evMapZoom);
+        const sx = (p.x - cPx.x) + stageW / 2;
+        const sy = (p.y - cPx.y) + stageH / 2;
+        if (sx < -60 || sx > stageW + 60 || sy < -60 || sy > stageH + 60) continue;
+
+        let placed = false;
+        for (const cl of clusters) {
+          const dx = sx - cl.sx, dy = sy - cl.sy;
+          if (dx * dx + dy * dy <= radiusSq) {
+            const n = cl.items.length;
+            cl.sx = (cl.sx * n + sx) / (n + 1);
+            cl.sy = (cl.sy * n + sy) / (n + 1);
+            cl.items.push(it);
+            if (it.ev.folder_type === "SentryClips") cl.hasSentry = true;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          clusters.push({
+            sx, sy,
+            hasSentry: it.ev.folder_type === "SentryClips",
+            items: [it],
+          });
+        }
+      }
+      return clusters;
+    }
+    function renderEvMapSheet() {
+      const sheet = document.getElementById("evMapSheet");
+      if (!sheet) return;
+      if (!evMapSelected) {
+        sheet.classList.remove("open");
+        sheet.innerHTML = "";
+        return;
+      }
+      if (evMapSelected.type === "single") {
+        const ev = viewerEvents[evMapSelected.origIdx];
+        if (!ev) { evMapSelected = null; sheet.classList.remove("open"); return; }
+        const isSentry = ev.folder_type === "SentryClips";
+        const loc = [ev.street, ev.city].filter(Boolean).join(", ");
+        const segs = (ev.segments || []).length;
+        const lat = parseFloat(ev.est_lat), lon = parseFloat(ev.est_lon);
+        const extHref = ev.map_url || (!isNaN(lat) && !isNaN(lon) ? `https://maps.google.com/?q=${lat},${lon}` : "");
+        sheet.innerHTML = `<div class="evmap-single">
+          <div class="evmap-thumb">
+            ${ev.has_thumb ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(ev.key)}" alt="" />` : ''}
+            <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
+          </div>
+          <div class="evmap-smeta">
+            <div class="evmap-stitle">${escapeHtml(ev.reason || "Dashcam Clip")}</div>
+            <div class="evmap-ssub">${escapeHtml(fmtClipFriendlyWhen(ev))}${segs > 1 ? " · " + segs + "m" : ""}</div>
+            ${loc ? `<div class="evmap-ssub">${escapeHtml(loc)}</div>` : ""}
+          </div>
+          <div class="evmap-sacts">
+            <button type="button" class="ms-add-pill" style="height:34px;padding:0 14px;font-size:0.8rem" data-evmap-watch="${evMapSelected.origIdx}">Watch ▶</button>
+            ${extHref ? `<a href="${escapeHtml(extHref)}" target="_blank" rel="noopener" class="ms-chip" style="height:34px;padding:0 10px;font-size:0.76rem;text-decoration:none">Maps ↗</a>` : ""}
+            <button type="button" class="icon-btn" title="Close" data-evmap-close="1" style="color:#a1a1aa">✕</button>
+          </div>
+        </div>`;
+        sheet.classList.add("open");
+        return;
+      }
+      if (evMapSelected.type === "cluster") {
+        const items = evMapSelected.items || [];
+        if (!items.length) { evMapSelected = null; sheet.classList.remove("open"); return; }
+        const firstEv = items[0].ev;
+        const loc = [firstEv.street, firstEv.city].filter(Boolean).join(", ") || "Recorded Location";
+        const canZoom = evMapZoom < 17;
+        sheet.innerHTML = `
+          <div class="between" style="gap:8px">
+            <div style="min-width:0;flex:1">
+              <div class="evmap-stitle">${items.length} clips near ${escapeHtml(loc)}</div>
+              <div class="evmap-ssub">Tap any clip to watch in the Dashcam Player</div>
+            </div>
+            <div class="row" style="gap:6px">
+              ${canZoom ? `<button type="button" class="ms-chip" style="height:28px;padding:0 10px;font-size:0.74rem" data-evmap-zoomcluster="1">Zoom In</button>` : ""}
+              <button type="button" class="icon-btn" title="Close" data-evmap-close="1" style="color:#a1a1aa">✕</button>
+            </div>
+          </div>
+          <div class="evmap-clist">${items.map(it => {
+            const isSentry = it.ev.folder_type === "SentryClips";
+            const segs = (it.ev.segments || []).length;
+            return `<button type="button" class="clip-row ${it.origIdx === viewerEventIdx ? 'active' : ''}" data-evmap-watch="${it.origIdx}">
+              <div class="clip-row-thumb" style="width:72px;height:42px">
+                ${it.ev.has_thumb ? `<img src="/api/viewer/thumb?key=${encodeURIComponent(it.ev.key)}" alt="" loading="lazy" />` : ''}
+                <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
+              </div>
+              <div class="clip-row-meta">
+                <div class="clip-row-title">${escapeHtml(it.ev.reason || "Dashcam Clip")}</div>
+                <div class="clip-row-sub">${escapeHtml(fmtClipFriendlyWhen(it.ev))}${segs > 1 ? " · " + segs + "m" : ""}</div>
+              </div>
+            </button>`;
+          }).join("")}</div>`;
+        sheet.classList.add("open");
+      }
+    }
+    function jumpToClipFromMap(origIdx) {
+      const btn = document.getElementById("dashSubBtn_viewer");
+      if (btn) switchSub("dashcam", "viewer", btn);
+      selectViewerEvent(origIdx, true);
+    }
+    function renderAllEventsMap(autoFit) {
+      const stage = document.getElementById("evMapStage");
+      const tilesEl = document.getElementById("evMapTiles");
+      const pinsEl = document.getElementById("evMapPins");
+      const emptyEl = document.getElementById("evMapEmpty");
+      const sumEl = document.getElementById("evMapSummary");
+      if (!stage || !tilesEl || !pinsEl) return;
+
+      updateEvMapFilterCounts();
+      const items = getMappedViewerEvents(evMapFilter);
+      if (sumEl) sumEl.textContent = `${items.length} mapped clip${items.length === 1 ? "" : "s"}`;
+
+      if (!items.length) {
+        tilesEl.innerHTML = "";
+        pinsEl.innerHTML = "";
+        if (emptyEl) {
+          emptyEl.style.display = "flex";
+          document.getElementById("evMapEmptyMsg").textContent = viewerEvents.length
+            ? "No clips matching this filter have GPS coordinates."
+            : "No recorded clips loaded yet. Click Refresh Clips or connect your TeslaCam drive.";
+        }
+        evMapSelected = null;
+        renderEvMapSheet();
+        return;
+      }
+      if (emptyEl) emptyEl.style.display = "none";
+
+      if (autoFit) {
+        fitAllEventsMap();
+        return;
+      }
+
+      const w = stage.clientWidth || 340;
+      const h = stage.clientHeight || 380;
+      const z = evMapZoom;
+      const n = Math.pow(2, z);
+      const cPx = evMapLatLonToPx(evMapCenterLat, evMapCenterLon, z);
+
+      // Render exact Slippy-Map tile grid covering the viewport
+      const topLeftX = cPx.x - w / 2;
+      const topLeftY = cPx.y - h / 2;
+      const startTX = Math.floor(topLeftX / 256);
+      const endTX = Math.floor((topLeftX + w) / 256);
+      const startTY = Math.floor(topLeftY / 256);
+      const endTY = Math.floor((topLeftY + h) / 256);
+
+      let tileHtml = "";
+      for (let ty = startTY; ty <= endTY; ty++) {
+        if (ty < 0 || ty >= n) continue;
+        const py = Math.round(ty * 256 - topLeftY);
+        for (let tx = startTX; tx <= endTX; tx++) {
+          const px = Math.round(tx * 256 - topLeftX);
+          const wrapX = ((tx % n) + n) % n;
+          const primary = `https://tile.openstreetmap.org/${z}/${wrapX}/${ty}.png`;
+          const fallback = `https://a.tile.openstreetmap.fr/hot/${z}/${wrapX}/${ty}.png`;
+          tileHtml += `<img src="${primary}" alt="" style="left:${px}px;top:${py}px" referrerpolicy="no-referrer-when-downgrade" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallback}';}else{this.style.visibility='hidden';}" />`;
+        }
+      }
+      tilesEl.innerHTML = tileHtml;
+
+      // Cluster & render pins
+      evMapClusters = clusterEvMapItems(items, w, h, cPx);
+      let pinsHtml = "";
+      evMapClusters.forEach((cl, idx) => {
+        const left = cl.sx.toFixed(1), top = cl.sy.toFixed(1);
+        if (cl.items.length === 1) {
+          const it = cl.items[0];
+          const isSentry = it.ev.folder_type === "SentryClips";
+          const isSel = (evMapSelected?.type === "single" && evMapSelected.origIdx === it.origIdx) ||
+            (!evMapSelected && it.origIdx === viewerEventIdx);
+          const fill = isSentry ? "#FF3B30" : "#5266EB";
+          pinsHtml += `<button type="button" class="evmap-pin ${isSentry ? 'sentry' : 'saved'} ${isSel ? 'selected' : ''}" style="left:${left}px;top:${top}px" data-evmap-cidx="${idx}" title="${escapeHtml(it.ev.reason || 'Clip')}">
+            ${isSel ? '<span class="evmap-pin-pulse"></span>' : ''}
+            <svg width="26" height="32" viewBox="0 0 28 34" fill="none">
+              <path d="M14 1C6.82 1 1 6.82 1 14c0 9.6 13 19 13 19s13-9.4 13-19C27 6.82 21.18 1 14 1z" fill="${fill}" stroke="#FFFFFF" stroke-width="2"/>
+              <circle cx="14" cy="13.5" r="4.5" fill="#FFFFFF"/>
+            </svg>
+          </button>`;
+        } else {
+          const isSel = evMapSelected?.type === "cluster" && evMapSelected.anchorIdx === idx;
+          pinsHtml += `<button type="button" class="evmap-cluster ${cl.hasSentry ? 'sentry' : 'saved'} ${isSel ? 'selected' : ''}" style="left:${left}px;top:${top}px" data-evmap-cidx="${idx}" title="${cl.items.length} clips here">${cl.items.length}</button>`;
+        }
+      });
+      pinsEl.innerHTML = pinsHtml;
+      renderEvMapSheet();
+    }
+    function initAllEventsMapInteraction() {
+      if (evMapWired) return;
+      const stage = document.getElementById("evMapStage");
+      const pinsEl = document.getElementById("evMapPins");
+      const sheet = document.getElementById("evMapSheet");
+      if (!stage || !pinsEl || !sheet) return;
+      evMapWired = true;
+
+      // Delegated clicks on pins & clusters
+      pinsEl.addEventListener("click", ev => {
+        const btn = ev.target.closest("[data-evmap-cidx]");
+        if (!btn) return;
+        ev.stopPropagation();
+        const cidx = Number(btn.dataset.evmapCidx);
+        const cl = evMapClusters[cidx];
+        if (!cl) return;
+        if (cl.items.length === 1) {
+          const it = cl.items[0];
+          evMapSelected = { type: "single", origIdx: it.origIdx };
+          renderAllEventsMap(false);
+          return;
+        }
+        // Cluster tapped: zoom in if points are geographically spread and zoom < 16, else show clip sheet
+        let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (const it of cl.items) {
+          if (it.lat < minLat) minLat = it.lat;
+          if (it.lat > maxLat) maxLat = it.lat;
+          if (it.lon < minLon) minLon = it.lon;
+          if (it.lon > maxLon) maxLon = it.lon;
+        }
+        const spread = Math.max(maxLat - minLat, maxLon - minLon);
+        if (evMapZoom < 16 && spread > 0.00035) {
+          evMapCenterLat = (minLat + maxLat) / 2;
+          evMapCenterLon = (minLon + maxLon) / 2;
+          evMapZoom = Math.min(17, evMapZoom + 2);
+          evMapSelected = null;
+          renderAllEventsMap(false);
+        } else {
+          evMapSelected = { type: "cluster", anchorIdx: cidx, items: cl.items, lat: (minLat + maxLat) / 2, lon: (minLon + maxLon) / 2 };
+          renderAllEventsMap(false);
+        }
+      });
+
+      // Delegated clicks on preview/cluster sheet
+      sheet.addEventListener("click", ev => {
+        ev.stopPropagation();
+        if (ev.target.closest("[data-evmap-close]")) {
+          evMapSelected = null;
+          renderAllEventsMap(false);
+          return;
+        }
+        if (ev.target.closest("[data-evmap-zoomcluster]") && evMapSelected?.type === "cluster") {
+          evMapCenterLat = evMapSelected.lat;
+          evMapCenterLon = evMapSelected.lon;
+          evMapZoom = Math.min(18, evMapZoom + 2);
+          evMapSelected = null;
+          renderAllEventsMap(false);
+          return;
+        }
+        const watchBtn = ev.target.closest("[data-evmap-watch]");
+        if (watchBtn) {
+          jumpToClipFromMap(Number(watchBtn.dataset.evmapWatch));
+        }
+      });
+
+      // Pointer pan & two-finger pinch zoom
+      const activePts = new Map();
+      let dragging = false, moved = false, startX = 0, startY = 0, startCenterPx = null, pinchStartDist = 0;
+
+      stage.addEventListener("pointerdown", e => {
+        if (e.target.closest(".evmap-sheet") || e.target.closest(".evmap-controls") || e.target.closest("[data-evmap-cidx]")) return;
+        activePts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (stage.setPointerCapture) try { stage.setPointerCapture(e.pointerId); } catch {}
+        if (activePts.size === 1) {
+          dragging = true; moved = false;
+          startX = e.clientX; startY = e.clientY;
+          startCenterPx = evMapLatLonToPx(evMapCenterLat, evMapCenterLon, evMapZoom);
+          stage.classList.add("dragging");
+        } else if (activePts.size === 2) {
+          dragging = false;
+          const pts = [...activePts.values()];
+          pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        }
+      });
+      stage.addEventListener("pointermove", e => {
+        if (!activePts.has(e.pointerId)) return;
+        activePts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePts.size === 2 && pinchStartDist > 0) {
+          const pts = [...activePts.values()];
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (dist > pinchStartDist * 1.32) {
+            pinchStartDist = dist;
+            zoomAllEventsMap(1);
+          } else if (dist < pinchStartDist * 0.72) {
+            pinchStartDist = dist;
+            zoomAllEventsMap(-1);
+          }
+          return;
+        }
+        if (!dragging || !startCenterPx) return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+        if (!moved) return;
+        const nextLL = evMapPxToLatLon(startCenterPx.x - dx, startCenterPx.y - dy, evMapZoom);
+        evMapCenterLat = nextLL.lat;
+        evMapCenterLon = nextLL.lon;
+        if (!evMapRaf) {
+          evMapRaf = requestAnimationFrame(() => {
+            evMapRaf = 0;
+            renderAllEventsMap(false);
+          });
+        }
+      });
+      const endPointer = e => {
+        activePts.delete(e.pointerId);
+        if (dragging && !moved && evMapSelected) {
+          evMapSelected = null;
+          renderAllEventsMap(false);
+        }
+        if (activePts.size === 0) {
+          dragging = false; startCenterPx = null; pinchStartDist = 0;
+          stage.classList.remove("dragging");
+        }
+      };
+      stage.addEventListener("pointerup", endPointer);
+      stage.addEventListener("pointercancel", endPointer);
+
+      // Mouse wheel zoom centered on cursor
+      let lastWheel = 0;
+      stage.addEventListener("wheel", e => {
+        if (e.target.closest(".evmap-sheet")) return;
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastWheel < 110) return;
+        lastWheel = now;
+        const rect = stage.getBoundingClientRect();
+        zoomAllEventsMap(e.deltaY < 0 ? 1 : -1, e.clientX - rect.left, e.clientY - rect.top);
+      }, { passive: false });
+
+      // Double-click zoom in at click point
+      stage.addEventListener("dblclick", e => {
+        if (e.target.closest(".evmap-sheet") || e.target.closest(".evmap-controls")) return;
+        const rect = stage.getBoundingClientRect();
+        zoomAllEventsMap(1, e.clientX - rect.left, e.clientY - rect.top);
+      });
+
+      // Keep map crisp on orientation change / resize
+      window.addEventListener("resize", () => {
+        if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
+          renderAllEventsMap(false);
+        }
+      });
+    }
+
     function setClipTypeFilter(t) {
       clipTypeFilter = t;
       clipDaysShown = 3;
@@ -4286,6 +4921,10 @@
       playerCard.style.display = "block";
       if (viewerEventIdx >= viewerEvents.length) viewerEventIdx = 0;
       selectViewerEvent(viewerEventIdx, false);
+      evMapFittedOnce = false;
+      if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
+        renderAllEventsMap(true);
+      }
     }
     async function refreshViewerSnapshot() { try { await api("/api/viewer/refresh", { method: "POST" }); showToast("Snapshot refreshed"); loadViewerEvents(); loadStatus(); } catch (e) { showToast(e.message, true); } }
     function selectViewerEvent(idx, scrollTop) {
