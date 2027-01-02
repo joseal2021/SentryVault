@@ -947,4 +947,46 @@ func TestConfigBackupRestoreStitchAndStorageBreakdown(t *testing.T) {
 	if _, err := os.Stat(evMulti); err != nil {
 		t.Fatalf("expected un-uploaded saved clip preserved")
 	}
+
+	// 4. Clip note endpoint & GET /api/doctor pre-flight endpoint
+	resp, err = http.Post(ts.URL+"/api/viewer/note", "application/json", strings.NewReader(`{"key":"SavedClips/2026-12-30_12-00-00","note":"Near miss on highway"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/viewer/note returned %d", resp.StatusCode)
+	}
+	resp, err = http.Get(ts.URL + "/api/viewer/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noteCheck struct {
+		Events []viewerEventDTO `json:"events"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&noteCheck)
+	resp.Body.Close()
+	foundNote := false
+	for _, ev := range noteCheck.Events {
+		if ev.Key == "SavedClips/2026-12-30_12-00-00" && ev.Note == "Near miss on highway" {
+			foundNote = true
+		}
+	}
+	if !foundNote {
+		t.Fatalf("expected saved clip note reflected in /api/viewer/events: %+v", noteCheck.Events)
+	}
+
+	resp, err = http.Get(ts.URL + "/api/doctor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var docRep struct {
+		Healthy   bool `json:"healthy"`
+		PassCount int  `json:"pass_count"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&docRep)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !docRep.Healthy || docRep.PassCount < 4 {
+		t.Fatalf("unexpected /api/doctor response: status=%d rep=%+v", resp.StatusCode, docRep)
+	}
 }

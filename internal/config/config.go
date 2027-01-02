@@ -120,10 +120,19 @@ type YtDlpSource struct {
 }
 
 type DeviceConfig struct {
-	Name       string `json:"name"`
-	ListenAddr string `json:"listen_addr"`
-	DataDir    string `json:"data_dir"`
-	MockMode   bool   `json:"mock_mode"`
+	Name         string `json:"name"`
+	ListenAddr   string `json:"listen_addr"`
+	DataDir      string `json:"data_dir"`
+	MockMode     bool   `json:"mock_mode"`
+	DashboardURL string `json:"dashboard_url,omitempty"` // e.g. "http://sentryvault.local" for deep-linked push alerts
+}
+
+func (d DeviceConfig) EffectiveDashboardURL() string {
+	u := strings.TrimRight(strings.TrimSpace(d.DashboardURL), "/")
+	if u != "" && (strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")) {
+		return u
+	}
+	return "http://sentryvault.local"
 }
 
 type StorageConfig struct {

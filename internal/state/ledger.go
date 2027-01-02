@@ -40,6 +40,7 @@ type EventRecord struct {
 	TotalBytes    int64                    `json:"total_bytes"`
 	HasThumb      bool                     `json:"has_thumb"`
 	Pinned        bool                     `json:"pinned,omitempty"`
+	Note          string                   `json:"note,omitempty"`
 	PendingDelete bool                     `json:"pending_delete,omitempty"`
 	Uploads       map[string]UploadReceipt `json:"uploads"`
 	PrunedAt      *time.Time               `json:"pruned_at,omitempty"`
@@ -117,6 +118,7 @@ func (l *Ledger) upsertEventLocked(rec EventRecord, now time.Time) {
 		rec.FirstSeen = existing.FirstSeen
 		rec.PrunedAt = existing.PrunedAt
 		rec.Pinned = existing.Pinned
+		rec.Note = existing.Note
 		rec.PendingDelete = existing.PendingDelete
 		rec.LastSeen = now
 	} else {
@@ -224,6 +226,35 @@ func (l *Ledger) IsPinned(eventKey string) bool {
 		return rec.Pinned
 	}
 	return false
+}
+
+// SetNote saves or clears a short user note attached to a dashcam event (e.g., "Parking lot door ding").
+func (l *Ledger) SetNote(eventKey, note string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok {
+		now := time.Now().UTC()
+		rec = &EventRecord{
+			Key:       eventKey,
+			Uploads:   make(map[string]UploadReceipt),
+			FirstSeen: now,
+			LastSeen:  now,
+		}
+		l.data.Events[eventKey] = rec
+	}
+	rec.Note = note
+	return l.saveLocked()
+}
+
+func (l *Ledger) Note(eventKey string) string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if rec, ok := l.data.Events[eventKey]; ok {
+		return rec.Note
+	}
+	return ""
 }
 
 // MarkPendingDelete queues an event for physical deletion on the next read-write TeslaCam mount

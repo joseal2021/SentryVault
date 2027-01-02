@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"sentryvault/internal/config"
+	"sentryvault/internal/doctor"
 	"sentryvault/internal/logging"
 	"sentryvault/internal/media"
 	"sentryvault/internal/mqtt"
@@ -222,6 +223,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/speedtest", s.handleSpeedTest)
 	s.mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	s.mux.HandleFunc("GET /api/diagnostics/bundle", s.handleDiagnosticsBundle)
+	s.mux.HandleFunc("GET /api/doctor", s.handleDoctor)
 	s.mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
 	s.mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
 	s.mux.HandleFunc("GET /api/tools/ytdlp", s.handleYtDlpStatus)
@@ -229,6 +231,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/viewer/events", s.handleViewerEvents)
 	s.mux.HandleFunc("POST /api/viewer/refresh", s.handleViewerRefresh)
 	s.mux.HandleFunc("POST /api/viewer/pin", s.handleViewerPin)
+	s.mux.HandleFunc("POST /api/viewer/note", s.handleViewerNote)
 	s.mux.HandleFunc("DELETE /api/viewer/event", s.handleViewerDeleteEvent)
 	s.mux.HandleFunc("GET /api/viewer/video", s.handleViewerVideo)
 	s.mux.HandleFunc("GET /api/viewer/thumb", s.handleViewerThumb)
@@ -676,6 +679,7 @@ type viewerEventDTO struct {
 	MapURL     string                `json:"map_url,omitempty"`
 	HasThumb   bool                  `json:"has_thumb"`
 	Pinned     bool                  `json:"pinned,omitempty"`
+	Note       string                `json:"note,omitempty"`
 	Reason     string                `json:"reason"`
 	Camera     string                `json:"camera"`
 	TotalBytes int64                 `json:"total_bytes"`
@@ -749,6 +753,7 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 			MapURL:     buildGoogleMapsURL(ev.EstLat, ev.EstLon),
 			HasThumb:   ev.ThumbPath != "",
 			Pinned:     s.ledger != nil && s.ledger.IsPinned(ev.Key),
+			Note:       ledgerNote(s.ledger, ev.Key),
 			Reason:     storage.ReasonLabel(ev.Reason),
 			Camera:     storage.CameraLabel(ev.Camera),
 			TotalBytes: ev.TotalBytes,
@@ -789,6 +794,51 @@ func (s *Server) handleViewerPin(w http.ResponseWriter, r *http.Request) {
 		"key":    cleanKey,
 		"pinned": body.Pinned,
 	})
+}
+
+func ledgerNote(l *state.Ledger, key string) string {
+	if l == nil {
+		return ""
+	}
+	return l.Note(key)
+}
+
+func (s *Server) handleViewerNote(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Key  string `json:"key"`
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	cleanKey, err := validateViewerEventKey(body.Key)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid event key")
+		return
+	}
+	note := strings.TrimSpace(body.Note)
+	if runes := []rune(note); len(runes) > 280 {
+		note = string(runes[:280])
+	}
+	if err := s.ledger.SetNote(cleanKey, note); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key":  cleanKey,
+		"note": note,
+	})
+}
+
+func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	ver := "dev"
+	if s.updater != nil {
+		ver = s.updater.CurrentVersion()
+	}
+	rep := doctor.Run(r.Context(), s.store.Get(), ver)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (s *Server) handleViewerDeleteEvent(w http.ResponseWriter, r *http.Request) {

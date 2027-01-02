@@ -1241,6 +1241,50 @@
     }
     .cam-del-btn:hover { background: rgba(239, 68, 68, 0.24); color: #ffffff; }
     .clip-pin-star { color: #fbbf24; margin-right: 4px; font-size: 0.82rem; }
+    .cam-note-bar {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 10px; padding: 8px 10px; border-radius: 10px;
+      background: #16161c; border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .cam-note-bar input {
+      flex: 1; min-width: 0; background: transparent; border: none; color: #ffffff;
+      padding: 4px 2px; min-height: 30px; font-size: 0.84rem; outline: none;
+    }
+    .cam-note-bar input::placeholder { color: #71717a; }
+    .clip-note-tag {
+      display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 9999px;
+      font-size: 0.7rem; background: rgba(129, 140, 248, 0.16); color: #c7d2fe;
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .clips-search-row {
+      position: relative; margin-bottom: 10px;
+    }
+    .clips-search-row input {
+      width: 100%; height: 38px; min-height: 38px; border-radius: 9999px;
+      padding: 0 34px 0 36px; background: #16161c;
+      border: 1px solid rgba(255, 255, 255, 0.1); color: #ffffff; font-size: 0.84rem;
+    }
+    .clips-search-row input::placeholder { color: #71717a; }
+    .clips-search-ico {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      width: 15px; height: 15px; color: #71717a; pointer-events: none;
+    }
+    .clips-search-clr {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      width: 24px; height: 24px; border-radius: 9999px; border: none;
+      background: rgba(255,255,255,0.1); color: #e4e4e7; cursor: pointer;
+      display: none; align-items: center; justify-content: center; font-size: 13px;
+    }
+    .doc-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .doc-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 10px;
+      background: var(--sub-bg); border: 1px solid var(--border);
+    }
+    .doc-meta { flex: 1; min-width: 0; }
+    .doc-title { font-size: 0.86rem; font-weight: 500; color: var(--text); }
+    .doc-detail { font-size: 0.78rem; color: var(--muted); margin-top: 2px; word-break: break-word; }
+    .doc-hint { font-size: 0.75rem; color: var(--warn); margin-top: 4px; }
 
     /* ─── Live Upload Progress Bar ─── */
     .up-prog-box {
@@ -1841,6 +1885,13 @@
                 </div>
               </div>
 
+              <!-- Clip Note Editor -->
+              <div class="cam-note-bar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" style="flex-shrink:0"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                <input id="vNoteInput" type="text" maxlength="280" placeholder="Add a note to this clip (e.g. Parking lot door ding)..." onkeydown="if(event.key==='Enter')saveCurrentClipNote()" />
+                <button id="vNoteSaveBtn" type="button" class="ms-chip" style="height:28px;padding:0 11px;font-size:0.75rem" onclick="saveCurrentClipNote()">Save Note</button>
+              </div>
+
               <!-- Interactive Recording Location Map -->
               <div id="viewerMapCard" class="cam-map-card" style="display:none">
                 <div class="cam-map-head">
@@ -1873,6 +1924,11 @@
 
             <!-- Date-Grouped Recorded Clips Browser -->
             <div id="viewerStripWrap" class="clips-card" style="display:none">
+              <div class="clips-search-row">
+                <svg class="clips-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="clipSearchInput" type="search" placeholder="Search clips by street, city, trigger, note, or date..." oninput="onClipSearchInput(this.value)" />
+                <button id="clipSearchClear" type="button" class="clips-search-clr" title="Clear search" onclick="clearClipSearch()">×</button>
+              </div>
               <div class="clips-toolbar">
                 <div class="ms-chips" id="clipTypeFilters" style="margin-top:0">
                   <button type="button" class="ms-chip active" data-ctype="all" onclick="setClipTypeFilter('all')">All</button>
@@ -2322,6 +2378,7 @@
               <h2>Wi-Fi, Sync &amp; Storage Retention</h2>
               <div class="form-grid" style="margin:16px 0">
                 <div><label>Device Name</label><input id="s_device_name" /></div>
+                <div><label>Dashboard URL (for alert deep-links)</label><input id="s_dash_url" placeholder="http://sentryvault.local" /></div>
                 <div><label>Home Wi-Fi SSIDs (comma-separated)</label><input id="s_ssids" placeholder="HomeWiFi, Garage-5G" /></div>
                 <div><label>Wi-Fi Settle Delay (sec)</label><input id="s_settle" type="number" min="0" /></div>
                 <div><label>Sync Cooldown (sec)</label><input id="s_cooldown" type="number" min="10" /></div>
@@ -2505,6 +2562,20 @@
                   <div id="diagFsckSub" class="sub">No repairs needed</div>
                 </div>
               </div>
+            </div>
+
+            <div class="card">
+              <div class="between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap">
+                <div>
+                  <h2>Hardware Pre-Flight Check (Doctor)</h2>
+                  <div class="sub">Verifies USB OTG (`dwc2`), 5V power flags, XFS snapshots, backing images, and CLI tools — same checks as <code>sudo sentryvault doctor</code>.</div>
+                </div>
+                <div class="row" style="gap:8px">
+                  <span id="doctorSummaryPill" class="pill">Ready</span>
+                  <button id="doctorRunBtn" type="button" class="btn secondary small" onclick="runDoctorCheck()">Run Pre-Flight Check</button>
+                </div>
+              </div>
+              <div id="doctorList" class="doc-list"><div class="sub">Click <strong>Run Pre-Flight Check</strong> to audit hardware, storage, and tools.</div></div>
             </div>
 
             <div class="card">
@@ -2900,7 +2971,7 @@
       document.getElementById(`sub-${section}-${sub}`).classList.add("active");
       if (sub === "events") loadEvents();
       if (sub === "map") onOpenAllEventsMap();
-      if (sub === "diag") { loadLogs(); loadYtDlpStatus(); }
+      if (sub === "diag") { loadLogs(); loadYtDlpStatus(); runDoctorCheck(); }
       if (sub === "abs") loadABSState();
       if (sub === "tesla") loadTeslaStudio();
       if (sub === "upload") loadStagedMedia();
@@ -3603,7 +3674,7 @@
       const thumb = safeMediaUrl(r.thumbnail);
       return `<div class="ms-track ${i === msKbIndex ? 'kb-active' : ''}" data-ms-idx="${i}">
         <div class="ms-art-wrap">
-          ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" />` : ''}
+          ${thumb ? `<img src="${escapeHtml(thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
           <div class="ms-art-scrim">${ICON_PLAY}</div>
         </div>
         <div class="ms-tmeta">
@@ -3636,7 +3707,7 @@
             <div class="ms-top-col">
               <div class="ms-sec-title">Top result</div>
               <div class="ms-top-card ${msKbIndex === 0 ? 'kb-active' : ''}" data-ms-idx="0">
-                ${topThumb ? `<img class="ms-top-art" src="${escapeHtml(topThumb)}" alt="" />` : '<div class="ms-top-art"></div>'}
+                ${topThumb ? `<img class="ms-top-art" src="${escapeHtml(topThumb)}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'" />` : '<div class="ms-top-art"></div>'}
                 <div class="ms-top-title" title="${escapeHtml(top.title)}">${escapeHtml(top.title)}</div>
                 <div class="ms-top-sub"><span class="ms-top-badge">${top.is_music_only ? 'Studio Song' : 'Track'}</span><span>${escapeHtml(top.artist || "YouTube")}</span><span>•</span><span>${fmtSec(top.duration_sec)}</span></div>
                 <div class="ms-top-actions">
@@ -4358,6 +4429,7 @@
     function renderGeneralSettings() {
       const c = currentConfig;
       document.getElementById("s_device_name").value = c.device.name || "";
+      document.getElementById("s_dash_url").value = c.device.dashboard_url || "";
       document.getElementById("s_ssids").value = (c.wifi.home_ssids || []).join(", ");
       document.getElementById("s_settle").value = c.wifi.settle_delay_sec;
       document.getElementById("s_cooldown").value = c.wifi.sync_cooldown_sec;
@@ -4382,6 +4454,7 @@
     async function saveGeneralSettings() {
       const c = structuredClone(currentConfig);
       c.device.name = document.getElementById("s_device_name").value.trim() || "SentryVault";
+      c.device.dashboard_url = document.getElementById("s_dash_url").value.trim();
       c.wifi.home_ssids = document.getElementById("s_ssids").value.split(",").map(s => s.trim()).filter(Boolean);
       c.wifi.settle_delay_sec = parseInt(document.getElementById("s_settle").value, 10) || 0;
       c.wifi.sync_cooldown_sec = parseInt(document.getElementById("s_cooldown").value, 10) || 900;
@@ -4705,7 +4778,7 @@
     // ─── Dashcam Viewer (Mobile-First Tesla-Style Player, 6-Cam HW4, Map & Date Groups) ───
     let viewerEvents = [], viewerReadOnly = false, viewerMaster = null, viewerEventIdx = 0, viewerSegIdx = 0;
     let viewerSpeedIdx = 1, viewerCamMode = window.innerWidth <= 768 ? "front" : "grid4";
-    let clipTypeFilter = "all", clipDateFilter = "recent", clipDaysShown = 3;
+    let clipTypeFilter = "all", clipDateFilter = "recent", clipDaysShown = 3, clipSearchQuery = "", pendingDeepLinkKey = "";
     let expandedClipDays = new Set(), viewerMapHidden = false, viewerMapZoom = 16, viewerMapLat = null, viewerMapLon = null;
     const viewerSpeeds = [0.5, 1, 2, 4];
     const camAngles = ["front", "back", "left_repeater", "right_repeater", "left_pillar", "right_pillar"];
@@ -5168,6 +5241,12 @@
       if (!el) return false;
       if (!evGLMap) {
         try {
+          if (items && items.length) {
+            let latS = 0, lonS = 0;
+            for (const it of items) { latS += it.lat; lonS += it.lon; }
+            evMapCenterLat = latS / items.length;
+            evMapCenterLon = lonS / items.length;
+          }
           evGLMap = new maplibregl.Map({
             container: el,
             style: buildTeslaDarkMapStyle(),
@@ -5293,7 +5372,8 @@
               }
             });
 
-            if (autoFit) fitAllEventsMap();
+            evGLMap.resize();
+            if (autoFit) fitAllEventsMap(true);
           });
         } catch (e) {
           evGLMap = null;
@@ -5305,8 +5385,9 @@
       if (tilesEl) tilesEl.innerHTML = "";
       if (pinsEl) pinsEl.innerHTML = "";
       if (evGLReady) {
+        evGLMap.resize();
         syncEvGLSource(items);
-        if (autoFit) fitAllEventsMap();
+        if (autoFit) fitAllEventsMap(true);
       }
       requestAnimationFrame(() => evGLMap && evGLMap.resize());
       return true;
@@ -5471,7 +5552,7 @@
         requestAnimationFrame(() => renderAllEventsMap(!evMapFittedOnce));
       }
     }
-    function fitAllEventsMap() {
+    function fitAllEventsMap(instant) {
       const stage = document.getElementById("evMapStage");
       const items = getMappedViewerEvents(evMapFilter);
       if (!items.length || !stage) {
@@ -5479,13 +5560,15 @@
         return;
       }
       if (evGLMap) {
+        evGLMap.resize();
         syncEvGLSource(items);
+        const dur = instant ? 0 : 380;
         if (items.length === 1) {
-          evGLMap.easeTo({ center: [items[0].lon, items[0].lat], zoom: 16, duration: 350 });
+          evGLMap.easeTo({ center: [items[0].lon, items[0].lat], zoom: 16, duration: dur });
         } else {
           const bounds = new maplibregl.LngLatBounds([items[0].lon, items[0].lat], [items[0].lon, items[0].lat]);
           for (const it of items) bounds.extend([it.lon, it.lat]);
-          evGLMap.fitBounds(bounds, { padding: 56, maxZoom: 16, duration: 420 });
+          evGLMap.fitBounds(bounds, { padding: 64, maxZoom: 15, duration: dur });
         }
         evMapFittedOnce = true;
         updateEvMapFilterCounts();
@@ -5608,6 +5691,7 @@
             <div class="evmap-stitle">${ev.pinned ? '<span class="clip-pin-star">★</span>' : ''}${escapeHtml(ev.reason || "Dashcam Clip")}</div>
             <div class="evmap-ssub">${escapeHtml(fmtClipFriendlyWhen(ev))}${segs > 1 ? " · " + segs + "m" : ""}${ev.pinned ? " · Pinned" : ""}</div>
             ${loc ? `<div class="evmap-ssub">${escapeHtml(loc)}</div>` : ""}
+            ${ev.note ? `<div class="clip-note-tag">${escapeHtml(ev.note)}</div>` : ""}
           </div>
           <div class="evmap-sacts">
             <button type="button" class="ms-add-pill" style="height:34px;padding:0 14px;font-size:0.8rem" data-evmap-watch="${evMapSelected.origIdx}">Watch ▶</button>
@@ -5958,6 +6042,18 @@
       else expandedClipDays.add(dayKey);
       renderViewerEventGroups();
     }
+    function onClipSearchInput(val) {
+      clipSearchQuery = String(val || "").trim().toLowerCase();
+      const clr = document.getElementById("clipSearchClear");
+      if (clr) clr.style.display = clipSearchQuery ? "flex" : "none";
+      clipDaysShown = clipSearchQuery ? 365 : 3;
+      renderViewerEventGroups();
+    }
+    function clearClipSearch() {
+      const inp = document.getElementById("clipSearchInput");
+      if (inp) inp.value = "";
+      onClipSearchInput("");
+    }
     function showMoreClipDays() {
       clipDaysShown += 5;
       renderViewerEventGroups();
@@ -5980,7 +6076,15 @@
       if (pinChip) pinChip.textContent = `Pinned (${pinnedCnt})`;
 
       const filtered = viewerEvents.map((ev, origIdx) => ({ ev, origIdx }))
-        .filter(({ ev }) => clipTypeFilter === "all" || (clipTypeFilter === "pinned" ? !!ev.pinned : ev.folder_type === clipTypeFilter));
+        .filter(({ ev }) => {
+          if (clipTypeFilter === "pinned" && !ev.pinned) return false;
+          if (clipTypeFilter !== "all" && clipTypeFilter !== "pinned" && ev.folder_type !== clipTypeFilter) return false;
+          if (clipSearchQuery) {
+            const hay = [ev.reason, ev.street, ev.city, ev.note, ev.event_time, ev.key, ev.folder_type].filter(Boolean).join(" ").toLowerCase();
+            if (!hay.includes(clipSearchQuery)) return false;
+          }
+          return true;
+        });
 
       // Group filtered events by date (preserving newest-first order)
       const byDay = new Map();
@@ -6018,7 +6122,7 @@
 
       box.innerHTML = visibleDays.map(dk => {
         const items = byDay.get(dk) || [];
-        const isOpen = clipDateFilter !== "recent" && clipDateFilter !== "all" ? true : expandedClipDays.has(dk);
+        const isOpen = clipSearchQuery || (clipDateFilter !== "recent" && clipDateFilter !== "all") ? true : expandedClipDays.has(dk);
         const rowsHtml = isOpen ? `<div class="clip-day-list">${items.map(({ ev, origIdx }) => {
           const isSentry = ev.folder_type === "SentryClips";
           const loc = [ev.street, ev.city].filter(Boolean).join(", ");
@@ -6031,6 +6135,7 @@
             <div class="clip-row-meta">
               <div class="clip-row-title">${ev.pinned ? '<span class="clip-pin-star" title="Pinned — Keep Forever">★</span>' : ''}${escapeHtml(ev.reason || "Dashcam Clip")}</div>
               <div class="clip-row-sub">${escapeHtml(fmtClipClock(ev.event_time))}${loc ? " · " + escapeHtml(loc) : ""}${segs > 1 ? " · " + segs + "m" : ""}</div>
+              ${ev.note ? `<div class="clip-note-tag">${escapeHtml(ev.note)}</div>` : ""}
             </div>
           </button>`;
         }).join("")}</div>` : "";
@@ -6089,6 +6194,11 @@
       }
       emptyBox.style.display = "none";
       playerCard.style.display = "block";
+      if (pendingDeepLinkKey) {
+        const matchIdx = viewerEvents.findIndex(e => e.key === pendingDeepLinkKey);
+        if (matchIdx >= 0) viewerEventIdx = matchIdx;
+        pendingDeepLinkKey = "";
+      }
       if (viewerEventIdx >= viewerEvents.length) viewerEventIdx = 0;
       selectViewerEvent(viewerEventIdx, false);
       evMapFittedOnce = false;
@@ -6111,6 +6221,30 @@
       if (delBtn) {
         delBtn.style.display = viewerReadOnly ? "none" : "inline-flex";
       }
+      const noteInp = document.getElementById("vNoteInput");
+      if (noteInp) noteInp.value = ev?.note || "";
+    }
+    async function saveCurrentClipNote() {
+      const ev = viewerEvents[viewerEventIdx];
+      const inp = document.getElementById("vNoteInput");
+      const btn = document.getElementById("vNoteSaveBtn");
+      if (!ev || !inp) return;
+      const note = inp.value.trim();
+      if (btn) { btn.disabled = true; btn.textContent = "Saving..."; }
+      try {
+        const res = await api("/api/viewer/note", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: ev.key, note }),
+        });
+        ev.note = res.note || "";
+        renderViewerEventGroups();
+        if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
+          renderEvMapSheet();
+        }
+        showToast(ev.note ? "Clip note saved" : "Clip note cleared");
+      } catch (e) { showToast(e.message, true); }
+      finally { if (btn) { btn.disabled = false; btn.textContent = "Save Note"; } }
     }
     async function togglePinCurrentClip() {
       const ev = viewerEvents[viewerEventIdx];
@@ -6681,6 +6815,39 @@
       } catch (e) { out.textContent = "Update failed: " + e.message; showToast(e.message, true); btn.disabled = false; btn.textContent = "Retry Install"; }
     }
 
+    async function runDoctorCheck() {
+      const btn = document.getElementById("doctorRunBtn");
+      const list = document.getElementById("doctorList");
+      const pill = document.getElementById("doctorSummaryPill");
+      if (!list) return;
+      if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+      try {
+        const rep = await api("/api/doctor");
+        if (pill) {
+          pill.textContent = rep.healthy
+            ? `${rep.pass_count} Pass${rep.warn_count ? ` · ${rep.warn_count} Warn` : ""}`
+            : `${rep.fail_count} Failed`;
+          pill.className = "pill " + (rep.fail_count ? "danger" : rep.warn_count ? "warn" : "ok");
+        }
+        list.innerHTML = (rep.checks || []).map(c => {
+          const cls = c.status === "pass" ? "ok" : c.status === "warn" ? "warn" : "danger";
+          const lbl = c.status === "pass" ? "PASS" : c.status === "warn" ? "WARN" : "FAIL";
+          return `<div class="doc-row">
+            <div class="doc-meta">
+              <div class="doc-title">${escapeHtml(c.name)} <span class="sub" style="margin:0;font-weight:400">· ${escapeHtml(c.category)}</span></div>
+              <div class="doc-detail">${escapeHtml(c.detail)}</div>
+              ${c.hint ? `<div class="doc-hint">→ ${escapeHtml(c.hint)}</div>` : ""}
+            </div>
+            <span class="pill ${cls}" style="flex-shrink:0">${lbl}</span>
+          </div>`;
+        }).join("");
+      } catch (e) {
+        list.innerHTML = `<div class="sub" style="color:var(--danger)">${escapeHtml(e.message)}</div>`;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Run Pre-Flight Check"; }
+      }
+    }
+
     async function loadYtDlpStatus() {
       const el = document.getElementById("ytdlpStatus");
       try {
@@ -6748,6 +6915,12 @@
         await loadStatus();
         await loadRuns();
         loadStorageBreakdown();
+        const urlClip = new URLSearchParams(window.location.search).get("clip");
+        if (urlClip) {
+          pendingDeepLinkKey = urlClip;
+          const camBtn = document.querySelector('.nav-btn[data-sec="dashcam"]');
+          if (camBtn) camBtn.click();
+        }
         scheduleNextPoll();
       }
     })();

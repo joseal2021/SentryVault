@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"sentryvault/internal/config"
+	"sentryvault/internal/doctor"
 	"sentryvault/internal/gadget"
 	"sentryvault/internal/logging"
 	"sentryvault/internal/media"
@@ -41,6 +44,10 @@ func main() {
 	defaultMock := runtime.GOOS != "linux"
 	if defaultMock {
 		defaultData = "./devdata"
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		os.Exit(runDoctorCLI(os.Args[2:], defaultData, defaultMock))
 	}
 
 	dataDir := flag.String("data", defaultData, "Writable data directory for config, state, and backing image")
@@ -239,6 +246,53 @@ func main() {
 		logger.Warn("main", "Timed out waiting for sync engine shutdown: %v", err)
 	}
 	snapMgr.Release(shutdownCtx)
+}
+
+func runDoctorCLI(args []string, defaultData string, defaultMock bool) int {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	dataDir := fs.String("data", defaultData, "SentryVault data directory (default: /data on Linux)")
+	configPath := fs.String("config", "", "Path to config.json")
+	mockMode := fs.Bool("mock", defaultMock, "Run checks in mock mode")
+	asJSON := fs.Bool("json", false, "Output diagnostic report as JSON")
+	_ = fs.Parse(args)
+
+	absData, err := filepath.Abs(*dataDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve data dir: %v\n", err)
+		return 1
+	}
+	cfgFile := *configPath
+	if cfgFile == "" {
+		cfgFile = filepath.Join(absData, "config", "config.json")
+	}
+	defaults := config.DefaultConfig(absData)
+	defaults.Device.MockMode = *mockMode
+	if *mockMode {
+		defaults.Storage.MockMediaDir = filepath.Join(absData, "mock_teslacam")
+		defaults.Media.MockMediaDir = filepath.Join(absData, "mock_music_drive")
+	}
+	cfg := defaults
+	if raw, err := os.ReadFile(cfgFile); err == nil {
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	if *mockMode {
+		cfg.Device.MockMode = true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	rep := doctor.Run(ctx, cfg, Version)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	} else {
+		fmt.Print(doctor.FormatCLI(rep))
+	}
+	if !rep.Healthy {
+		return 1
+	}
+	return 0
 }
 
 func seedMockMediaIfEmpty(mediaDir string, logger *logging.RingLogger) {

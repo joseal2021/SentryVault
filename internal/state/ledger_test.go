@@ -165,4 +165,19 @@ func TestLedgerPinAndPendingDelete(t *testing.T) {
 	if reloaded.IsPendingDelete(key) || len(reloaded.PendingDeleteKeys()) != 0 {
 		t.Fatalf("expected pending delete cleared after CompletePendingDelete")
 	}
+
+	// Note persists across UpsertEvent & disk reload
+	if err := reloaded.SetNote(key, "Parking lot door ding"); err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.UpsertEvent(EventRecord{Key: key, FolderType: "SentryClips", TotalBytes: 900}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded2, err := NewLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded2.Note(key); got != "Parking lot door ding" {
+		t.Fatalf("expected note preserved after reload, got %q", got)
+	}
 }

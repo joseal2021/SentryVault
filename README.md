@@ -30,18 +30,23 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 
 <div align="center">
   <img src="docs/screenshots/dashboard-dark.png" alt="SentryVault Dashboard Overview (Dark Mode)" width="100%" />
-  <p><sub><b>Dashboard Overview (Dark Mode)</b> — Dual-LUN telemetry, Wi-Fi status, live snapshot status, and recent sync runs.</sub></p>
+  <p><sub><b>Dashboard Overview (Dark Mode)</b> — Unified System Status Widget, live CPU/RAM telemetry, Dual-LUN usage, and color-coded Storage Breakdown with one-tap pruning.</sub></p>
+</div>
+
+<div align="center">
+  <img src="docs/screenshots/events-map-dark.png" alt="SentryVault Dark Vector All-Events Map & Top Sentry Hotspots" width="100%" />
+  <p><sub><b>Dark Vector All-Events Map &amp; Top Sentry Hotspots</b> — GPU-accelerated OpenStreetMap vector streets with clustering, date-range filters, stats strip, and clickable hotspot pills.</sub></p>
 </div>
 
 <table>
 <tr>
 <td width="50%" align="center">
   <img src="docs/screenshots/youtube-dark.png" alt="YouTube Music Search & Auto-Grab Studio (Dark Mode)" width="100%" />
-  <sub><b>YouTube Music Studio (Dark Mode)</b> — Search songs, auto-grab into car playlists with clean ID3v2.3 tags &amp; 600×600 art.</sub>
+  <sub><b>YouTube Music Studio (Dark Mode)</b> — Studio-only song search with clean ID3v2.3 tags, 600×600 cover art, and in-browser track preview.</sub>
 </td>
 <td width="50%" align="center">
   <img src="docs/screenshots/media-light.png" alt="Audiobookshelf Auto-Grab Studio (Light Mode)" width="100%" />
-  <sub><b>Audiobookshelf Studio (Light Mode)</b> — Visual cover shelf with automatic In-Progress &amp; Collection sync.</sub>
+  <sub><b>Audiobookshelf Studio (Light Mode)</b> — Visual cover shelf with automatic In-Progress &amp; Collection sync into Series/Author folders.</sub>
 </td>
 </tr>
 </table>
@@ -60,14 +65,14 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 - **Pin ("Keep Forever"), Delete & Storage Breakdown:** Pin important clips so retention pruning never touches them, safely delete unwanted clips from the viewer, and inspect exact SD usage across Sentry, Saved, Recent, Music, and Audiobooks with one-tap uploaded clip pruning.
 - **Sync Schedule / Quiet Hours:** Restrict automatic cloud backups (and optionally background music/audiobook downloads) to an overnight window (e.g. `22:00`–`06:00`) while **Sync Now** always runs immediately.
 - **Home Assistant MQTT Auto-Discovery:** Built-in zero-dependency MQTT 3.1.1 client (TCP/TLS + LWT) auto-registers 13 Home Assistant entities (`Sync Phase`, `CPU/RAM/SD/TeslaCam`, `Last Sentry Event`, `USB Attached`, `Home Wi-Fi`, `Power Warning`, `Sync Now` button, and `Auto-Sync` switch).
-- **Corruption, USB Cable & SD Card Health Monitor:** Monitors Linux `file-storage` write-idle state, Pi `get_throttled` under-voltage & thermal flags (catches weak Tesla USB cables), `fsck` repair counters, atomic state persistence, and Read-Only RootFS (`ro-rootfs.sh`).
+- **Corruption, USB Cable & SD Card Health Monitor + `sentryvault doctor`:** Monitors Linux `file-storage` write-idle state, Pi `get_throttled` under-voltage & thermal flags (catches weak Tesla USB cables), `fsck` repair counters, atomic state persistence, Read-Only RootFS (`ro-rootfs.sh`), and a 1-command **`sudo sentryvault doctor`** pre-flight hardware check (also runnable from the Web UI).
 - **Multi-Destination `rclone` Engine:** Back up to **SMB/NAS**, **SFTP**, **Google Drive**, **S3 / R2 / B2 / MinIO**, or any **custom `rclone` backend** simultaneously with per-destination folder filters (`SentryClips`, `SavedClips`, `RecentClips`).
 
 </td>
 <td width="50%" valign="top">
 
 ### Media Studios, Viewer, Map & Appliance UX
-- **Mobile-First 4-Cam & HW4 6-Cam Viewer + Full-Event Stitching:** Date-grouped clip browser with Tesla's `thumb.png` previews, synchronized multi-camera playback (pure-Go MP4 `ctts` patching), and 1-click export as a **single angle MP4**, **Full-Event Stitched MP4** (instant `ffmpeg` stream-copy), **2×2 / 6-Cam Grid MP4**, or **ZIP bundle**.
+- **Mobile-First 4-Cam & HW4 6-Cam Viewer, Search, Notes & Full-Event Stitching:** Date-grouped clip browser with instant search (street, city, trigger, or custom clip notes), Tesla's `thumb.png` previews, synchronized multi-camera playback (pure-Go MP4 `ctts` patching), deep-linked push alerts (`/?clip=...`), and 1-click export as a **single angle MP4**, **Full-Event Stitched MP4** (instant `ffmpeg` stream-copy), **2×2 / 6-Cam Grid MP4**, or **ZIP bundle**.
 - **Interactive Dark Vector All-Events Map & Hotspots:** Plots every GPS-tagged Sentry & Saved clip on a GPU-accelerated Tesla-style dark OpenStreetMap vector map (MapLibre GL + OpenFreeMap, zero building clutter) with **Date Range Filtering** (`Today`, `7d`, `30d`, `All`) and clickable **Top Sentry Hotspots**.
 - **YouTube Music & Audiobookshelf Auto-Grab Studios:** Search studio-only music or subscribe to YouTube playlists with clean `Artist`/`Title` ID3v2.3 tags + 600×600 cover art + in-browser audio preview, and browse/sync Audiobookshelf books into `Series` / `Author` folders with Tesla-safe M4A transcoding and embedded covers.
 - **Tesla Lock Chime, Boombox & LightShow Studio:** Drop any audio file to auto-trim & convert into a Tesla-compliant `< 1 MB` **`LockChime.wav`**, validate `.fseq` + audio LightShow pairs, and manage up to 5 Boombox clips — all with live upload progress bars (`%`, `MB/s`, ETA, Cancel).
@@ -136,10 +141,12 @@ flowchart LR
 curl -fsSL https://raw.githubusercontent.com/joseal2021/SentryVault/main/scripts/install.sh | sudo bash
 ```
 
-3. Reboot the Pi:
+3. Reboot the Pi and run the hardware pre-flight check:
 
 ```bash
 sudo reboot
+# After reboot:
+sudo sentryvault doctor
 ```
 
 4. Open **`http://sentryvault.local`** on your home Wi-Fi (or connect to the **`SentryVault-Setup`** Wi-Fi hotspot if you skipped Wi-Fi during flashing).
@@ -189,6 +196,7 @@ Then open **`http://localhost:8080`**.
 cmd/sentryvault/       Entrypoint, flags, lifecycle & version stamping
 internal/
   config/              Atomic config store & credential redaction
+  doctor/              Pi Zero 2 W hardware, USB OTG, XFS, MBR & tool pre-flight checks
   gadget/              Linux ConfigFS Dual-LUN USB Mass Storage controller
   media/               YouTube Studio, Audiobookshelf Studio, ID3/cover tagger, MP4 ctts patcher
   mqtt/                Pure-Go MQTT 3.1.1 client & Home Assistant auto-discovery bridge

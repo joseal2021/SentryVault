@@ -9,6 +9,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,7 @@ type Payload struct {
 	DeviceName string            `json:"device_name"`
 	Title      string            `json:"title"`
 	Message    string            `json:"message"`
+	ActionURL  string            `json:"action_url,omitempty"`
 	Timestamp  time.Time         `json:"timestamp"`
 	ThumbPath  string            `json:"-"`
 	Fields     map[string]string `json:"fields,omitempty"`
@@ -50,7 +52,7 @@ func NewDispatcher(client *http.Client) *Dispatcher {
 	return &Dispatcher{client: client}
 }
 
-func BuildClipPayload(deviceName string, ev storage.ClipEvent, destNames []string) Payload {
+func BuildClipPayload(deviceName, dashboardURL string, ev storage.ClipEvent, destNames []string) Payload {
 	kind := KindSavedEvent
 	title := "Tesla Saved Clip Backed Up"
 	if ev.FolderType == "SentryClips" {
@@ -73,21 +75,33 @@ func BuildClipPayload(deviceName string, ev storage.ClipEvent, destNames []strin
 	msg := fmt.Sprintf("%s • %s • %s (%d clips, %.1f MB) → %s",
 		reason, camera, location, ev.ClipCount, sizeMB, strings.Join(destNames, ", "))
 
+	var actionURL string
+	base := strings.TrimRight(strings.TrimSpace(dashboardURL), "/")
+	if base != "" && ev.Key != "" {
+		actionURL = base + "/?clip=" + url.QueryEscape(ev.Key)
+	}
+
+	fields := map[string]string{
+		"Event":        ev.Key,
+		"Reason":       reason,
+		"Camera":       camera,
+		"Location":     location,
+		"Clips":        fmt.Sprintf("%d (%.1f MB)", ev.ClipCount, sizeMB),
+		"Destinations": strings.Join(destNames, ", "),
+	}
+	if actionURL != "" {
+		fields["Open Clip"] = actionURL
+	}
+
 	return Payload{
 		Kind:       kind,
 		DeviceName: deviceName,
 		Title:      title,
 		Message:    msg,
+		ActionURL:  actionURL,
 		Timestamp:  ev.EventTime,
 		ThumbPath:  ev.ThumbPath,
-		Fields: map[string]string{
-			"Event":        ev.Key,
-			"Reason":       reason,
-			"Camera":       camera,
-			"Location":     location,
-			"Clips":        fmt.Sprintf("%d (%.1f MB)", ev.ClipCount, sizeMB),
-			"Destinations": strings.Join(destNames, ", "),
-		},
+		Fields:     fields,
 	}
 }
 
@@ -175,6 +189,9 @@ func (d *Dispatcher) sendDiscord(ctx context.Context, ch config.NotificationChan
 		"footer":      map[string]string{"text": p.DeviceName},
 		"fields":      fields,
 	}
+	if p.ActionURL != "" {
+		embed["url"] = p.ActionURL
+	}
 
 	hasThumb := fileExists(p.ThumbPath)
 	if hasThumb {
@@ -221,11 +238,16 @@ func (d *Dispatcher) sendTelegram(ctx context.Context, ch config.NotificationCha
 	}
 
 	text := fmt.Sprintf("*%s*\n%s", escapeTelegramMarkdown(p.Title), escapeTelegramMarkdown(p.Message))
+	caption := p.Title + "\n" + p.Message
+	if p.ActionURL != "" {
+		text += "\n" + p.ActionURL
+		caption += "\n" + p.ActionURL
+	}
 	if fileExists(p.ThumbPath) {
 		var body bytes.Buffer
 		mw := multipart.NewWriter(&body)
 		_ = mw.WriteField("chat_id", ch.ChatID)
-		_ = mw.WriteField("caption", p.Title+"\n"+p.Message)
+		_ = mw.WriteField("caption", caption)
 		if err := attachFile(mw, "photo", "thumb.png", p.ThumbPath); err != nil {
 			return err
 		}
@@ -287,6 +309,9 @@ func (d *Dispatcher) sendNtfy(ctx context.Context, ch config.NotificationChannel
 		return err
 	}
 	req.Header.Set("Title", encodeNtfyHeader(p.Title))
+	if p.ActionURL != "" {
+		req.Header.Set("Click", encodeNtfyHeader(p.ActionURL))
+	}
 	if attachThumb {
 		req.Header.Set("Filename", "thumb.png")
 		req.Header.Set("Message", encodeNtfyHeader(p.Message))

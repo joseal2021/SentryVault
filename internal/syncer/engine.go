@@ -937,7 +937,7 @@ func (e *Engine) uploadFromMount(ctx context.Context, cfg config.Config, dests [
 			run.BytesUploaded += ev.TotalBytes
 
 			if ev.FolderType == "SentryClips" || ev.FolderType == "SavedClips" {
-				payload := notify.BuildClipPayload(cfg.Device.Name, ev, uploadedDestNames)
+				payload := notify.BuildClipPayload(cfg.Device.Name, cfg.Device.EffectiveDashboardURL(), ev, uploadedDestNames)
 				for _, nErr := range e.notifier.NotifyAll(ctx, cfg.Notifications, payload) {
 					e.logger.Warn("notify", "Notification failed: %v", nErr)
 				}

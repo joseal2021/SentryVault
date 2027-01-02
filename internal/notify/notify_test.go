@@ -33,7 +33,7 @@ func TestDispatchers(t *testing.T) {
 		TotalBytes: 80 * 1024 * 1024,
 		ThumbPath:  thumbPath,
 	}
-	payload := BuildClipPayload("SentryVault", ev, []string{"Home NAS"})
+	payload := BuildClipPayload("SentryVault", "http://sentryvault.local", ev, []string{"Home NAS"})
 	dispatcher := NewDispatcher(nil)
 
 	t.Run("Discord Multipart With Thumb", func(t *testing.T) {
@@ -54,17 +54,18 @@ func TestDispatchers(t *testing.T) {
 		if errs := dispatcher.NotifyAll(context.Background(), []config.NotificationChannel{ch}, payload); len(errs) != 0 {
 			t.Fatalf("discord notify failed: %v", errs)
 		}
-		if !strings.HasPrefix(gotCT, "multipart/form-data") || !strings.Contains(gotBody, "Sentry Event Backed Up") {
-			t.Fatalf("unexpected discord request: ct=%s", gotCT)
+		if !strings.HasPrefix(gotCT, "multipart/form-data") || !strings.Contains(gotBody, "Sentry Event Backed Up") || !strings.Contains(gotBody, "http://sentryvault.local/?clip=") {
+			t.Fatalf("unexpected discord request: ct=%s body=%s", gotCT, gotBody)
 		}
 	})
 
 	t.Run("ntfy With Auth And Thumb", func(t *testing.T) {
-		var gotTitle, gotAuth, gotFilename string
+		var gotTitle, gotAuth, gotFilename, gotClick string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotTitle = r.Header.Get("Title")
 			gotAuth = r.Header.Get("Authorization")
 			gotFilename = r.Header.Get("Filename")
+			gotClick = r.Header.Get("Click")
 			w.WriteHeader(http.StatusOK)
 		}))
 		defer srv.Close()
@@ -76,8 +77,8 @@ func TestDispatchers(t *testing.T) {
 		if errs := dispatcher.NotifyAll(context.Background(), []config.NotificationChannel{ch}, payload); len(errs) != 0 {
 			t.Fatalf("ntfy notify failed: %v", errs)
 		}
-		if gotTitle != "Tesla Sentry Event Backed Up" || gotAuth != "Bearer tok123" || gotFilename != "thumb.png" {
-			t.Fatalf("unexpected ntfy headers: title=%q auth=%q file=%q", gotTitle, gotAuth, gotFilename)
+		if gotTitle != "Tesla Sentry Event Backed Up" || gotAuth != "Bearer tok123" || gotFilename != "thumb.png" || !strings.Contains(gotClick, "/?clip=SentryClips") {
+			t.Fatalf("unexpected ntfy headers: title=%q auth=%q file=%q click=%q", gotTitle, gotAuth, gotFilename, gotClick)
 		}
 	})
 
