@@ -40,6 +40,9 @@ func PruneEvents(
 		if ev.FolderType == "TeslaTrackMode" {
 			continue
 		}
+		if ledger != nil && ledger.IsPinned(ev.Key) {
+			continue
+		}
 		if ev.FolderType == "RecentClips" {
 			if ret.PruneRecentClips && (!ret.DeleteOnlyUploaded || ledger.IsUploadedToAny(ev.Key, primaryDestIDs, ev.TotalBytes)) {
 				cp := ev
@@ -111,6 +114,31 @@ func PruneEvents(
 		}
 	}
 
+	return res, nil
+}
+
+// PruneAllUploaded safely deletes all non-pinned SentryClips & SavedClips that have already
+// been verified uploaded to a primary destination (or any destination when none is primary).
+// Used by the dashboard's one-tap "Prune Uploaded Clips Now" action.
+func PruneAllUploaded(events []storage.ClipEvent, primaryDestIDs []string, ledger *state.Ledger) (PruneResult, error) {
+	var res PruneResult
+	for _, ev := range events {
+		if ev.FolderType != "SentryClips" && ev.FolderType != "SavedClips" {
+			continue
+		}
+		if ledger == nil || ledger.IsPinned(ev.Key) {
+			continue
+		}
+		if !ledger.IsUploadedToAny(ev.Key, primaryDestIDs, ev.TotalBytes) {
+			continue
+		}
+		if err := os.RemoveAll(ev.AbsPath); err != nil {
+			return res, err
+		}
+		_ = ledger.MarkPruned(ev.Key)
+		res.EventsPruned++
+		res.BytesPruned += ev.TotalBytes
+	}
 	return res, nil
 }
 

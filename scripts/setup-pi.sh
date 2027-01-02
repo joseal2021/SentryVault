@@ -38,9 +38,11 @@ if [[ "${FS_TYPE}" != "exfat" && "${FS_TYPE}" != "vfat" ]]; then
   exit 1
 fi
 
-echo "==> [1/6] Installing required packages (rclone, ffmpeg, xfsprogs, dnsmasq-base, exfatprogs, dosfstools, avahi-daemon, wireless-tools)..."
+echo "==> [1/6] Installing required packages (rclone, ffmpeg, xfsprogs, dnsmasq-base, exfatprogs, dosfstools, avahi-daemon, iw, network-manager)..."
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates rclone ffmpeg xfsprogs dnsmasq-base exfatprogs dosfstools fdisk avahi-daemon wireless-tools network-manager
+apt-get install -y -qq curl ca-certificates rclone ffmpeg xfsprogs dnsmasq-base exfatprogs dosfstools fdisk avahi-daemon iw network-manager
+# wireless-tools was removed in Debian Trixie; install best-effort for older Bookworm setups
+apt-get install -y -qq wireless-tools 2>/dev/null || true
 
 echo "==> [1b/6] Configuring NetworkManager captive portal DNS redirect + cellular passthrough..."
 mkdir -p /etc/NetworkManager/dnsmasq-shared.d
@@ -255,21 +257,31 @@ if [[ -f "${SCRIPT_DIR}/ro-rootfs.sh" ]]; then
   install -m 0755 "${SCRIPT_DIR}/ro-rootfs.sh" "${DATA_DIR}/bin/ro-rootfs.sh"
 fi
 
-echo "    Installing latest official yt-dlp into ${DATA_DIR}/bin/yt-dlp..."
+echo "    Installing latest official yt-dlp (SHA-256 verified) into ${DATA_DIR}/bin/yt-dlp..."
 YTDLP_ARCH="$(uname -m)"
 case "${YTDLP_ARCH}" in
   aarch64|arm64) YTDLP_ASSET="yt-dlp_linux_aarch64" ;;
   armv7l|armv6l) YTDLP_ASSET="yt-dlp_linux_armv7l" ;;
   *)             YTDLP_ASSET="yt-dlp" ;;
 esac
-if curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o "${DATA_DIR}/bin/yt-dlp.tmp"; then
-  chmod 0755 "${DATA_DIR}/bin/yt-dlp.tmp"
-  mv -f "${DATA_DIR}/bin/yt-dlp.tmp" "${DATA_DIR}/bin/yt-dlp"
-  ln -sfn "${DATA_DIR}/bin/yt-dlp" /usr/local/bin/yt-dlp
-  echo "    yt-dlp installed: $("${DATA_DIR}/bin/yt-dlp" --version 2>/dev/null || echo 'ready')"
-else
-  rm -f "${DATA_DIR}/bin/yt-dlp.tmp"
-  apt-get install -y -qq yt-dlp || echo "    NOTE: Could not download yt-dlp; use Settings -> Diagnostics -> Update yt-dlp later."
+YTDLP_OK="false"
+if curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o "${DATA_DIR}/bin/yt-dlp.tmp" && \
+   curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS" -o "${DATA_DIR}/bin/yt-dlp.sums"; then
+  EXP_SHA="$(awk -v target="${YTDLP_ASSET}" '{ name=$2; sub(/^\*/, "", name); if (name == target) { print tolower($1); exit } }' "${DATA_DIR}/bin/yt-dlp.sums")"
+  ACT_SHA="$(sha256sum "${DATA_DIR}/bin/yt-dlp.tmp" | awk '{print tolower($1)}')"
+  if [[ -n "${EXP_SHA}" && "${EXP_SHA}" == "${ACT_SHA}" ]]; then
+    chmod 0755 "${DATA_DIR}/bin/yt-dlp.tmp"
+    mv -f "${DATA_DIR}/bin/yt-dlp.tmp" "${DATA_DIR}/bin/yt-dlp"
+    ln -sfn "${DATA_DIR}/bin/yt-dlp" /usr/local/bin/yt-dlp
+    YTDLP_OK="true"
+    echo "    yt-dlp verified & installed: $("${DATA_DIR}/bin/yt-dlp" --version 2>/dev/null || echo 'ready') (${ACT_SHA:0:12}...)"
+  else
+    echo "    WARN: yt-dlp SHA-256 mismatch — discarding download"
+  fi
+fi
+rm -f "${DATA_DIR}/bin/yt-dlp.tmp" "${DATA_DIR}/bin/yt-dlp.sums"
+if [[ "${YTDLP_OK}" != "true" ]]; then
+  apt-get install -y -qq yt-dlp || echo "    NOTE: Could not install yt-dlp; use Settings -> Diagnostics -> Update yt-dlp later."
 fi
 
 if [[ -f "${SCRIPT_DIR}/sentryvault.service" && "${DATA_DIR}" == "/data" ]]; then
@@ -280,6 +292,7 @@ else
 Description=SentryVault TeslaCam USB Gadget & Cloud Backup Daemon
 After=local-fs.target NetworkManager.service avahi-daemon.service
 Wants=NetworkManager.service
+RequiresMountsFor=${DATA_DIR}
 
 [Service]
 Type=simple

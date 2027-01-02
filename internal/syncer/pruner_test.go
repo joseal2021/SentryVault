@@ -177,3 +177,107 @@ func TestPruneEventsFlatFoldersAndGrownEvents(t *testing.T) {
 		t.Fatalf("expected grown event preserved until new bytes uploaded: %v", err)
 	}
 }
+
+func TestPruneEventsProtectsPinnedClips(t *testing.T) {
+	dir := t.TempDir()
+	ledger, err := state.NewLedger(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+
+	makeEv := func(name string, pinned bool) storage.ClipEvent {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(p, "clip.mp4"), []byte("data"), 0o644)
+		key := "SentryClips/" + name
+		ev := storage.ClipEvent{
+			Key:        key,
+			FolderType: "SentryClips",
+			FolderName: name,
+			AbsPath:    p,
+			EventTime:  now.Add(-60 * 24 * time.Hour),
+			TotalBytes: 2000,
+		}
+		_ = ledger.UpsertEvent(state.EventRecord{Key: key, FolderType: "SentryClips", EventTime: ev.EventTime, TotalBytes: 2000})
+		_ = ledger.MarkUploaded(key, state.UploadReceipt{DestinationID: "nas-1", Bytes: 2000})
+		if pinned {
+			_ = ledger.SetPinned(key, true)
+		}
+		return ev
+	}
+
+	evPinned := makeEv("pinned-important", true)
+	evUnpinned := makeEv("unpinned-old", false)
+
+	ret := config.RetentionConfig{
+		Enabled:            true,
+		MaxAgeDays:         7,
+		MaxUsagePercent:    50,
+		DeleteOnlyUploaded: true,
+	}
+	// Simulate 95% full SD card — pinned clip MUST STILL survive both age and space pruning!
+	usage := storage.UsageStats{TotalBytes: 10_000, UsedBytes: 9_500, UsedPercent: 95}
+
+	res, err := PruneEvents(now, ret, []string{"nas-1"}, []storage.ClipEvent{evPinned, evUnpinned}, usage, ledger)
+	if err != nil {
+		t.Fatalf("PruneEvents failed: %v", err)
+	}
+	if res.EventsPruned != 1 {
+		t.Fatalf("expected 1 unpinned event pruned, got %d", res.EventsPruned)
+	}
+	if _, err := os.Stat(evPinned.AbsPath); err != nil {
+		t.Fatalf("pinned clip must NEVER be pruned even at 95%% disk usage: %v", err)
+	}
+	if _, err := os.Stat(evUnpinned.AbsPath); !os.IsNotExist(err) {
+		t.Fatalf("expected unpinned old clip pruned")
+	}
+}
+
+func TestPruneAllUploadedRespectsPinnedAndUnuploaded(t *testing.T) {
+	dir := t.TempDir()
+	ledger, err := state.NewLedger(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	makeEv := func(folder, name string, uploaded, pinned bool) storage.ClipEvent {
+		p := filepath.Join(dir, folder, name)
+		_ = os.MkdirAll(p, 0o755)
+		_ = os.WriteFile(filepath.Join(p, "clip.mp4"), []byte("12345678"), 0o644)
+		key := folder + "/" + name
+		ev := storage.ClipEvent{Key: key, FolderType: folder, FolderName: name, AbsPath: p, EventTime: now, TotalBytes: 8}
+		_ = ledger.UpsertEvent(state.EventRecord{Key: key, FolderType: folder, EventTime: now, TotalBytes: 8})
+		if uploaded {
+			_ = ledger.MarkUploaded(key, state.UploadReceipt{DestinationID: "nas-1", Bytes: 8})
+		}
+		if pinned {
+			_ = ledger.SetPinned(key, true)
+		}
+		return ev
+	}
+
+	evDelete := makeEv("SentryClips", "uploaded-unpinned", true, false)
+	evPinned := makeEv("SentryClips", "uploaded-pinned", true, true)
+	evLocal := makeEv("SavedClips", "unuploaded-local", false, false)
+
+	res, err := PruneAllUploaded([]storage.ClipEvent{evDelete, evPinned, evLocal}, []string{"nas-1"}, ledger)
+	if err != nil {
+		t.Fatalf("PruneAllUploaded failed: %v", err)
+	}
+	if res.EventsPruned != 1 || res.BytesPruned != 8 {
+		t.Fatalf("expected 1 pruned (8 bytes), got %+v", res)
+	}
+	if _, err := os.Stat(evDelete.AbsPath); !os.IsNotExist(err) {
+		t.Fatalf("expected uploaded unpinned clip removed")
+	}
+	if _, err := os.Stat(evPinned.AbsPath); err != nil {
+		t.Fatalf("expected pinned clip preserved")
+	}
+	if _, err := os.Stat(evLocal.AbsPath); err != nil {
+		t.Fatalf("expected un-uploaded clip preserved")
+	}
+}

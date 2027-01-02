@@ -36,7 +36,7 @@ and runs setup-pi.sh.
 
 Optional flags:
   --repo owner/name      GitHub repository (default: joseal2021/SentryVault)
-  --version v0.4.12      Install a specific release tag instead of latest
+  --version v0.4.16      Install a specific release tag instead of latest
   --token ghp_...        GitHub Personal Access Token (or set GITHUB_TOKEN env var)
   --skip-verify          Skip SHA-256 verification (NOT recommended)
   --size-gb N            Forwarded to setup-pi.sh

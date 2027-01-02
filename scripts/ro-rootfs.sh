@@ -36,7 +36,7 @@ case "${ACTION}" in
       echo "/data partition: SEPARATE MOUNT (safe for OverlayFS)"
     else
       echo "WARNING: /data is currently inside '/' (NOT a separate partition)."
-      echo "         Create a separate ext4 partition mounted at /data before enabling OverlayFS."
+      echo "         Create a separate XFS (recommended: mkfs.xfs -m reflink=1) or ext4 partition mounted at /data before enabling OverlayFS."
     fi
     ;;
   enable)

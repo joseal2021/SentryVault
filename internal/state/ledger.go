@@ -36,13 +36,15 @@ type EventRecord struct {
 	EstLon     string                   `json:"est_lon,omitempty"`
 	Reason     string                   `json:"reason,omitempty"`
 	Camera     string                   `json:"camera,omitempty"`
-	ClipCount  int                      `json:"clip_count"`
-	TotalBytes int64                    `json:"total_bytes"`
-	HasThumb   bool                     `json:"has_thumb"`
-	Uploads    map[string]UploadReceipt `json:"uploads"`
-	PrunedAt   *time.Time               `json:"pruned_at,omitempty"`
-	FirstSeen  time.Time                `json:"first_seen"`
-	LastSeen   time.Time                `json:"last_seen"`
+	ClipCount     int                      `json:"clip_count"`
+	TotalBytes    int64                    `json:"total_bytes"`
+	HasThumb      bool                     `json:"has_thumb"`
+	Pinned        bool                     `json:"pinned,omitempty"`
+	PendingDelete bool                     `json:"pending_delete,omitempty"`
+	Uploads       map[string]UploadReceipt `json:"uploads"`
+	PrunedAt      *time.Time               `json:"pruned_at,omitempty"`
+	FirstSeen     time.Time                `json:"first_seen"`
+	LastSeen      time.Time                `json:"last_seen"`
 }
 
 type SyncRun struct {
@@ -114,6 +116,8 @@ func (l *Ledger) upsertEventLocked(rec EventRecord, now time.Time) {
 		rec.Uploads = existing.Uploads
 		rec.FirstSeen = existing.FirstSeen
 		rec.PrunedAt = existing.PrunedAt
+		rec.Pinned = existing.Pinned
+		rec.PendingDelete = existing.PendingDelete
 		rec.LastSeen = now
 	} else {
 		uploadsCopy := make(map[string]UploadReceipt, len(rec.Uploads))
@@ -190,6 +194,96 @@ func (l *Ledger) MarkPruned(eventKey string) error {
 	return nil
 }
 
+// SetPinned marks or unmarks a clip event as "Keep Forever" so retention pruning never deletes it.
+func (l *Ledger) SetPinned(eventKey string, pinned bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok {
+		now := time.Now().UTC()
+		rec = &EventRecord{
+			Key:       eventKey,
+			Uploads:   make(map[string]UploadReceipt),
+			FirstSeen: now,
+			LastSeen:  now,
+		}
+		l.data.Events[eventKey] = rec
+	}
+	rec.Pinned = pinned
+	if pinned {
+		rec.PendingDelete = false
+	}
+	return l.saveLocked()
+}
+
+func (l *Ledger) IsPinned(eventKey string) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if rec, ok := l.data.Events[eventKey]; ok {
+		return rec.Pinned
+	}
+	return false
+}
+
+// MarkPendingDelete queues an event for physical deletion on the next read-write TeslaCam mount
+// (used on live Pi read-only snapshots where Tesla currently owns teslacam.img).
+func (l *Ledger) MarkPendingDelete(eventKey string, pending bool) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	rec, ok := l.data.Events[eventKey]
+	if !ok {
+		now := time.Now().UTC()
+		rec = &EventRecord{
+			Key:       eventKey,
+			Uploads:   make(map[string]UploadReceipt),
+			FirstSeen: now,
+			LastSeen:  now,
+		}
+		l.data.Events[eventKey] = rec
+	}
+	rec.PendingDelete = pending
+	if pending {
+		rec.Pinned = false
+	}
+	return l.saveLocked()
+}
+
+func (l *Ledger) IsPendingDelete(eventKey string) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if rec, ok := l.data.Events[eventKey]; ok {
+		return rec.PendingDelete
+	}
+	return false
+}
+
+func (l *Ledger) PendingDeleteKeys() []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	var keys []string
+	for k, rec := range l.data.Events {
+		if rec.PendingDelete {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func (l *Ledger) CompletePendingDelete(eventKey string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if rec, ok := l.data.Events[eventKey]; ok {
+		rec.PendingDelete = false
+		now := time.Now().UTC()
+		rec.PrunedAt = &now
+		return l.saveLocked()
+	}
+	return nil
+}
+
 // IsUploadedTo returns true if eventKey was already uploaded to destID with at least the same byte size.
 func (l *Ledger) IsUploadedTo(eventKey, destID string, currentBytes int64) bool {
 	l.mu.RLock()
@@ -249,9 +343,12 @@ func (l *Ledger) RecordSyncRun(run SyncRun) error {
 }
 
 func (l *Ledger) pruneOldEventsLocked(now time.Time) {
-	// 1. Remove pruned events older than maxPrunedEventAge (180 days)
+	// 1. Remove pruned events older than maxPrunedEventAge (180 days), never evicting pinned or pending-delete records
 	cutoff := now.Add(-maxPrunedEventAge)
 	for k, rec := range l.data.Events {
+		if rec.Pinned || rec.PendingDelete {
+			continue
+		}
 		if rec.PrunedAt != nil && rec.PrunedAt.Before(cutoff) {
 			delete(l.data.Events, k)
 		}
@@ -259,7 +356,7 @@ func (l *Ledger) pruneOldEventsLocked(now time.Time) {
 	if len(l.data.Events) <= maxEventHistory {
 		return
 	}
-	// 2. If still over cap, evict oldest entries (prioritizing already-pruned events first)
+	// 2. If still over cap, evict oldest entries (prioritizing already-pruned events first; never evicting pinned)
 	type cand struct {
 		key    string
 		pruned bool
@@ -267,6 +364,9 @@ func (l *Ledger) pruneOldEventsLocked(now time.Time) {
 	}
 	cands := make([]cand, 0, len(l.data.Events))
 	for k, rec := range l.data.Events {
+		if rec.Pinned || rec.PendingDelete {
+			continue
+		}
 		ts := rec.LastSeen
 		if ts.IsZero() {
 			ts = rec.EventTime

@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const RedactedSecret = "********"
@@ -22,8 +24,19 @@ type Config struct {
 	Retention     RetentionConfig       `json:"retention"`
 	Update        UpdateConfig          `json:"update"`
 	Auth          AuthConfig            `json:"auth"`
+	MQTT          MQTTConfig            `json:"mqtt"`
 	Destinations  []Destination         `json:"destinations"`
 	Notifications []NotificationChannel `json:"notifications"`
+}
+
+type MQTTConfig struct {
+	Enabled         bool   `json:"enabled"`
+	BrokerURL       string `json:"broker_url"`                  // e.g. "tcp://192.168.0.95:1883" or "tls://broker:8883"
+	Username        string `json:"username,omitempty"`
+	Password        string `json:"password,omitempty"`
+	TopicPrefix     string `json:"topic_prefix,omitempty"`      // default "sentryvault"
+	DiscoveryPrefix string `json:"discovery_prefix,omitempty"`  // default "homeassistant"
+	PublishSec      int    `json:"publish_interval_sec"`        // default 30
 }
 
 type AuthConfig struct {
@@ -135,12 +148,57 @@ type WiFiConfig struct {
 }
 
 type SyncConfig struct {
-	Enabled          bool     `json:"enabled"`
-	DefaultFolders   []string `json:"default_folders"` // e.g. SentryClips, SavedClips, RecentClips
-	BandwidthLimit   string   `json:"bandwidth_limit"` // rclone format e.g. "5M", "" for unlimited
-	RcloneBinary     string   `json:"rclone_binary"`
-	RcloneConfigPath string   `json:"rclone_config_path"`
-	RcloneTransfers  int      `json:"rclone_transfers"`
+	Enabled            bool     `json:"enabled"`
+	DefaultFolders     []string `json:"default_folders"` // e.g. SentryClips, SavedClips, RecentClips
+	BandwidthLimit     string   `json:"bandwidth_limit"` // rclone format e.g. "5M", "" for unlimited
+	RcloneBinary       string   `json:"rclone_binary"`
+	RcloneConfigPath   string   `json:"rclone_config_path"`
+	RcloneTransfers    int      `json:"rclone_transfers"`
+	ScheduleEnabled    bool     `json:"schedule_enabled"`             // when true, auto-sync only runs inside ScheduleStart..ScheduleEnd
+	ScheduleStart      string   `json:"schedule_start,omitempty"`     // "HH:MM" 24h local time (e.g. "22:00")
+	ScheduleEnd        string   `json:"schedule_end,omitempty"`       // "HH:MM" 24h local time (e.g. "06:00")
+	ScheduleApplyMedia bool     `json:"schedule_apply_media"`         // also pause YT/ABS background downloads outside window
+}
+
+// ParseClockHHMM parses a 24-hour "HH:MM" string into minutes since midnight [0..1439].
+func ParseClockHHMM(s string) (int, error) {
+	s = strings.TrimSpace(s)
+	parts := strings.Split(s, ":")
+	if len(parts) != 2 || len(parts[0]) != 2 || len(parts[1]) != 2 {
+		return 0, fmt.Errorf("invalid time %q (expected HH:MM)", s)
+	}
+	h, err1 := strconv.Atoi(parts[0])
+	m, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, fmt.Errorf("invalid time %q (expected 00:00..23:59)", s)
+	}
+	return h*60 + m, nil
+}
+
+// InSyncWindow reports whether now falls inside the configured sync schedule window.
+// Supports overnight wrap-around windows (e.g., 22:00 -> 06:00). Always returns true if schedule is disabled.
+func (s SyncConfig) InSyncWindow(now time.Time) bool {
+	if !s.ScheduleEnabled {
+		return true
+	}
+	startMin, err1 := ParseClockHHMM(s.ScheduleStart)
+	endMin, err2 := ParseClockHHMM(s.ScheduleEnd)
+	if err1 != nil || err2 != nil || startMin == endMin {
+		return true
+	}
+	curMin := now.Hour()*60 + now.Minute()
+	if startMin < endMin {
+		return curMin >= startMin && curMin < endMin
+	}
+	// Overnight wrap: e.g. 22:00 -> 06:00 means [22:00..23:59] OR [00:00..05:59]
+	return curMin >= startMin || curMin < endMin
+}
+
+func (s SyncConfig) WindowLabel() string {
+	if !s.ScheduleEnabled || strings.TrimSpace(s.ScheduleStart) == "" || strings.TrimSpace(s.ScheduleEnd) == "" {
+		return ""
+	}
+	return strings.TrimSpace(s.ScheduleStart) + "–" + strings.TrimSpace(s.ScheduleEnd)
 }
 
 type RetentionConfig struct {
@@ -290,12 +348,16 @@ func DefaultConfig(dataDir string) Config {
 			BootWaitSec:      25,
 		},
 		Sync: SyncConfig{
-			Enabled:          true,
-			DefaultFolders:   []string{"SentryClips", "SavedClips", "TeslaTrackMode"},
-			BandwidthLimit:   "",
-			RcloneBinary:     "rclone",
-			RcloneConfigPath: filepath.Join(dataDir, "config", "rclone.conf"),
-			RcloneTransfers:  1, // Serialized transfer avoids RAM/I/O thrashing on 512MB Pi Zero 2 W
+			Enabled:            true,
+			DefaultFolders:     []string{"SentryClips", "SavedClips", "TeslaTrackMode"},
+			BandwidthLimit:     "",
+			RcloneBinary:       "rclone",
+			RcloneConfigPath:   filepath.Join(dataDir, "config", "rclone.conf"),
+			RcloneTransfers:    1, // Serialized transfer avoids RAM/I/O thrashing on 512MB Pi Zero 2 W
+			ScheduleEnabled:    false,
+			ScheduleStart:      "22:00",
+			ScheduleEnd:        "06:00",
+			ScheduleApplyMedia: false,
 		},
 		Retention: RetentionConfig{
 			Enabled:            true,
@@ -306,6 +368,12 @@ func DefaultConfig(dataDir string) Config {
 		},
 		Update: UpdateConfig{
 			Repo: "joseal2021/SentryVault",
+		},
+		MQTT: MQTTConfig{
+			Enabled:         false,
+			TopicPrefix:     "sentryvault",
+			DiscoveryPrefix: "homeassistant",
+			PublishSec:      30,
 		},
 		Destinations:  []Destination{},
 		Notifications: []NotificationChannel{},
@@ -339,6 +407,22 @@ func (c *Config) Validate() error {
 	}
 	if c.Sync.RcloneTransfers < 1 || c.Sync.RcloneTransfers > 16 {
 		return errors.New("sync.rclone_transfers must be between 1 and 16")
+	}
+	if c.Sync.ScheduleEnabled {
+		if _, err := ParseClockHHMM(c.Sync.ScheduleStart); err != nil {
+			return fmt.Errorf("sync.schedule_start: %w", err)
+		}
+		if _, err := ParseClockHHMM(c.Sync.ScheduleEnd); err != nil {
+			return fmt.Errorf("sync.schedule_end: %w", err)
+		}
+	}
+	if c.MQTT.Enabled {
+		if strings.TrimSpace(c.MQTT.BrokerURL) == "" {
+			return errors.New("mqtt.broker_url is required when MQTT is enabled")
+		}
+		if c.MQTT.PublishSec != 0 && (c.MQTT.PublishSec < 5 || c.MQTT.PublishSec > 3600) {
+			return errors.New("mqtt.publish_interval_sec must be between 5 and 3600")
+		}
 	}
 
 	destIDs := make(map[string]struct{}, len(c.Destinations))
@@ -606,6 +690,9 @@ func (c Config) Sanitized() Config {
 	if cp.Auth.PasswordHash != "" {
 		cp.Auth.PasswordHash = RedactedSecret
 	}
+	if cp.MQTT.Password != "" {
+		cp.MQTT.Password = RedactedSecret
+	}
 
 	return cp
 }
@@ -774,6 +861,13 @@ func PreserveRedactedSecrets(existing, incoming *Config) {
 	}
 	if incoming.Auth.PasswordHash == RedactedSecret || (incoming.Auth.Enabled && incoming.Auth.PasswordHash == "") {
 		incoming.Auth.PasswordHash = existing.Auth.PasswordHash
+	}
+	if incoming.MQTT.Password == RedactedSecret {
+		if sameTarget(incoming.MQTT.BrokerURL, existing.MQTT.BrokerURL) {
+			incoming.MQTT.Password = existing.MQTT.Password
+		} else {
+			incoming.MQTT.Password = ""
+		}
 	}
 }
 

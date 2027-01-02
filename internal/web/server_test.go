@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -626,5 +627,324 @@ func TestWebServerEndpoints(t *testing.T) {
 	rLock.Body.Close()
 	if rLock.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 lockout after 5 failures, got %d", rLock.StatusCode)
+	}
+}
+
+func TestViewerPinDeleteAndMQTTTestEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	defaults := config.DefaultConfig(dir)
+	defaults.Device.MockMode = true
+	defaults.Storage.MockMediaDir = filepath.Join(dir, "mock_teslacam")
+
+	evKey := "SentryClips/2026-12-30_16-00-00"
+	evDir := filepath.Join(defaults.Storage.MockMediaDir, "TeslaCam", "SentryClips", "2026-12-30_16-00-00")
+	if err := os.MkdirAll(evDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(evDir, "2026-12-30_16-00-00-front.mp4"), make([]byte, 128*1024), 0o644)
+
+	store, err := config.NewStore(filepath.Join(dir, "config.json"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := state.NewLedger(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.NewRingLogger(50, io.Discard)
+	eng := syncer.NewEngine(
+		store,
+		ledger,
+		gadget.NewMockController("mock"),
+		storage.NewMockMounter(defaults.Storage.MockMediaDir),
+		wifi.NewMockMonitor("HomeWiFi"),
+		uploader.NewMockUploader(filepath.Join(dir, "backups")),
+		notify.NewDispatcher(nil),
+		logger,
+	)
+	sm := storage.NewSnapshotManager(dir, "", "vfat")
+	sm.SetMockViewerRoot(defaults.Storage.MockMediaDir)
+	eng.SetSnapshots(sm)
+
+	srv := NewServer(store, ledger, eng, logger)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Pin clip and verify GET /api/viewer/events reflects pinned=true
+	resp, err := http.Post(ts.URL+"/api/viewer/pin", "application/json", strings.NewReader(`{"key":"`+evKey+`","pinned":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/viewer/pin returned %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/api/viewer/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evResp struct {
+		Available bool             `json:"available"`
+		ReadOnly  bool             `json:"read_only"`
+		Events    []viewerEventDTO `json:"events"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&evResp); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !evResp.Available || len(evResp.Events) != 1 || !evResp.Events[0].Pinned {
+		t.Fatalf("expected 1 pinned viewer event, got %+v", evResp)
+	}
+
+	// 2. Reject invalid / traversal keys
+	badReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/viewer/event?key=SentryClips/../escape", nil)
+	resp, err = http.DefaultClient.Do(badReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for traversal delete key, got %d", resp.StatusCode)
+	}
+
+	// 3. Read-only viewer mode (-teslacam) blocks delete strictly
+	srv.SetReadOnlyViewer(true)
+	roReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/viewer/event?key="+evKey, nil)
+	resp, err = http.DefaultClient.Do(roReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 when read-only viewer blocks delete, got %d", resp.StatusCode)
+	}
+	if _, err := os.Stat(evDir); err != nil {
+		t.Fatalf("read-only viewer must never delete clip on disk: %v", err)
+	}
+
+	// 4. Disable read-only -> mock mode deletes clip immediately
+	srv.SetReadOnlyViewer(false)
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/viewer/event?key="+evKey, nil)
+	resp, err = http.DefaultClient.Do(delReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 immediate delete in mock mode, got %d", resp.StatusCode)
+	}
+	if _, err := os.Stat(evDir); !os.IsNotExist(err) {
+		t.Fatalf("expected clip folder removed from mock TeslaCam dir")
+	}
+
+	// 5. POST /api/mqtt/test against tiny local TCP CONNACK stub
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 512)
+		_, _ = conn.Read(buf)
+		_, _ = conn.Write([]byte{0x20, 0x02, 0x00, 0x00}) // MQTT CONNACK accepted
+	}()
+
+	resp, err = http.Post(ts.URL+"/api/mqtt/test", "application/json", strings.NewReader(`{"broker_url":"tcp://`+ln.Addr().String()+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/mqtt/test expected 200, got %d", resp.StatusCode)
+	}
+}
+
+func TestConfigBackupRestoreStitchAndStorageBreakdown(t *testing.T) {
+	dir := t.TempDir()
+	defaults := config.DefaultConfig(dir)
+	defaults.Device.MockMode = true
+	defaults.Storage.MockMediaDir = filepath.Join(dir, "mock_teslacam")
+	defaults.Media.MockMediaDir = filepath.Join(dir, "mock_music")
+
+	// Seed 2 Sentry clips (1 uploaded & unpinned, 1 uploaded & pinned) + 1 Saved clip (un-uploaded) + 2 segments
+	evUploaded := filepath.Join(defaults.Storage.MockMediaDir, "TeslaCam", "SentryClips", "2026-12-30_10-00-00")
+	evPinned := filepath.Join(defaults.Storage.MockMediaDir, "TeslaCam", "SentryClips", "2026-12-30_11-00-00")
+	evMulti := filepath.Join(defaults.Storage.MockMediaDir, "TeslaCam", "SavedClips", "2026-12-30_12-00-00")
+	for _, p := range []string{evUploaded, evPinned, evMulti} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(evUploaded, "2026-12-30_10-00-00-front.mp4"), make([]byte, 128*1024), 0o644)
+	_ = os.WriteFile(filepath.Join(evPinned, "2026-12-30_11-00-00-front.mp4"), make([]byte, 128*1024), 0o644)
+	_ = os.WriteFile(filepath.Join(evMulti, "2026-12-30_12-00-00-front.mp4"), make([]byte, 128*1024), 0o644)
+	_ = os.WriteFile(filepath.Join(evMulti, "2026-12-30_12-01-00-front.mp4"), make([]byte, 128*1024), 0o644)
+
+	// Seed staged music & audiobook files
+	_ = os.MkdirAll(filepath.Join(defaults.Media.StagingDir, "Music"), 0o755)
+	_ = os.WriteFile(filepath.Join(defaults.Media.StagingDir, "Music", "track.mp3"), make([]byte, 4096), 0o644)
+
+	store, err := config.NewStore(filepath.Join(dir, "config.json"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := store.Get()
+	cfg.Device.Name = "MyModelY"
+	cfg.MQTT = config.MQTTConfig{Enabled: true, BrokerURL: "tcp://192.168.0.50:1883", Password: "mqtt-secret-val"}
+	_ = store.Update(cfg)
+
+	ledger, err := state.NewLedger(filepath.Join(dir, "ledger.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ledger.MarkUploaded("SentryClips/2026-12-30_10-00-00", state.UploadReceipt{DestinationID: "nas-1", Bytes: 128 * 1024})
+	_ = ledger.MarkUploaded("SentryClips/2026-12-30_11-00-00", state.UploadReceipt{DestinationID: "nas-1", Bytes: 128 * 1024})
+	_ = ledger.SetPinned("SentryClips/2026-12-30_11-00-00", true)
+
+	logger := logging.NewRingLogger(50, io.Discard)
+	eng := syncer.NewEngine(
+		store,
+		ledger,
+		gadget.NewMockController("mock"),
+		storage.NewMockMounter(defaults.Storage.MockMediaDir),
+		wifi.NewMockMonitor("HomeWiFi"),
+		uploader.NewMockUploader(filepath.Join(dir, "backups")),
+		notify.NewDispatcher(nil),
+		logger,
+	)
+	sm := storage.NewSnapshotManager(dir, "", "vfat")
+	sm.SetMockViewerRoot(defaults.Storage.MockMediaDir)
+	eng.SetSnapshots(sm)
+
+	ytStore, _ := media.NewYTPlaylistStore(filepath.Join(dir, "yt.json"))
+	pl, _ := ytStore.CreatePlaylist("RoadTrip", "mp3", "192K", "")
+	_, _ = ytStore.AddTracks(pl.ID, []media.SearchResult{{VideoID: "abc12345678", Title: "Song A", Artist: "Artist A"}})
+	absStore, _ := media.NewABSStore(filepath.Join(dir, "abs.json"))
+	_ = absStore.SaveConnection(media.ABSConnection{ServerURL: "http://abs.local:13378", APIKey: "abs-secret-token"})
+
+	srv := NewServer(store, ledger, eng, logger)
+	srv.SetYTGrabber(media.NewYTAutoGrabber(store, ytStore, logger))
+	srv.SetABSGrabber(media.NewABSAutoGrabber(store, absStore, nil, logger))
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Export backup bundle with secrets (and verify Auth hash never exported)
+	resp, err := http.Get(ts.URL + "/api/config/export?include_secrets=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupRaw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(backupRaw), "mqtt-secret-val") || !strings.Contains(string(backupRaw), "abs-secret-token") {
+		t.Fatalf("unexpected export backup: status=%d", resp.StatusCode)
+	}
+
+	// Mutate config on target, tamper server-owned binary inside backup JSON, then import
+	mut := store.Get()
+	mut.Device.Name = "ResetName"
+	mut.MQTT.Password = "other"
+	_ = store.Update(mut)
+
+	var tampered map[string]any
+	_ = json.Unmarshal(backupRaw, &tampered)
+	cfgMap := tampered["config"].(map[string]any)
+	mediaMap := cfgMap["media"].(map[string]any)
+	mediaMap["ffmpeg_binary"] = "/tmp/evil-ffmpeg"
+	tamperedBytes, _ := json.Marshal(tampered)
+
+	resp, err = http.Post(ts.URL+"/api/config/import", "application/json", bytes.NewReader(tamperedBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/config/import failed: status=%d", resp.StatusCode)
+	}
+	restored := store.Get()
+	if restored.Device.Name != "MyModelY" || restored.MQTT.Password != "mqtt-secret-val" {
+		t.Fatalf("expected restored Device.Name & MQTT password, got %q / %q", restored.Device.Name, restored.MQTT.Password)
+	}
+	if restored.Media.FFmpegBinary == "/tmp/evil-ffmpeg" {
+		t.Fatalf("POST /api/config/import must lock server-owned binary paths")
+	}
+
+	// 2. Stitch export HEAD short-circuit & invalid angle rejection
+	headReq, _ := http.NewRequest(http.MethodHead, ts.URL+"/api/viewer/export?key=SavedClips/2026-12-30_12-00-00&mode=stitch&angle=front", nil)
+	resp, err = http.DefaultClient.Do(headReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("HEAD stitch export expected 200, got %d", resp.StatusCode)
+	}
+	resp, err = http.Get(ts.URL + "/api/viewer/export?key=SavedClips/2026-12-30_12-00-00&mode=stitch&angle=evil")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid stitch angle expected 400, got %d", resp.StatusCode)
+	}
+
+	// 3. Storage breakdown & one-tap prune
+	resp, err = http.Get(ts.URL + "/api/storage/breakdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb struct {
+		CamAvailable     bool  `json:"cam_available"`
+		ReclaimableClips int   `json:"reclaimable_clips"`
+		MediaTotalBytes  int64 `json:"media_total_bytes"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&sb); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !sb.CamAvailable || sb.ReclaimableClips != 1 || sb.MediaTotalBytes != 4096 {
+		t.Fatalf("unexpected storage breakdown: %+v", sb)
+	}
+
+	// Read-only viewer blocks prune
+	srv.SetReadOnlyViewer(true)
+	resp, err = http.Post(ts.URL+"/api/storage/prune", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on read-only prune, got %d", resp.StatusCode)
+	}
+	srv.SetReadOnlyViewer(false)
+
+	// One-tap prune removes uploaded unpinned clip while preserving pinned & un-uploaded clips
+	resp, err = http.Post(ts.URL+"/api/storage/prune", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pr struct {
+		EventsPruned int `json:"events_pruned"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&pr); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || pr.EventsPruned != 1 {
+		t.Fatalf("expected 1 pruned event, got status=%d res=%+v", resp.StatusCode, pr)
+	}
+	if _, err := os.Stat(evUploaded); !os.IsNotExist(err) {
+		t.Fatalf("expected uploaded unpinned clip pruned")
+	}
+	if _, err := os.Stat(evPinned); err != nil {
+		t.Fatalf("expected pinned clip preserved")
+	}
+	if _, err := os.Stat(evMulti); err != nil {
+		t.Fatalf("expected un-uploaded saved clip preserved")
 	}
 }

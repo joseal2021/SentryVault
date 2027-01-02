@@ -1216,6 +1216,125 @@
       background: rgba(15, 15, 20, 0.78);
     }
     .dl-opt-btn .sub { margin: 2px 0 0; font-size: 0.74rem; }
+
+    /* ─── Clip Actions (Pin / Delete) ─── */
+    .cam-head-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
+    .cam-pin-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #1c1c22; color: #d4d4d8;
+      font-family: inherit; font-size: 0.78rem; font-weight: 500; cursor: pointer;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .cam-pin-btn:hover { background: #27272f; color: #ffffff; }
+    .cam-pin-btn.pinned {
+      background: rgba(245, 158, 11, 0.2); color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+    .cam-del-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 9999px;
+      border: 1px solid rgba(239, 68, 68, 0.26);
+      background: rgba(239, 68, 68, 0.11); color: #fca5a5;
+      cursor: pointer; transition: background 0.14s, color 0.14s;
+    }
+    .cam-del-btn:hover { background: rgba(239, 68, 68, 0.24); color: #ffffff; }
+    .clip-pin-star { color: #fbbf24; margin-right: 4px; font-size: 0.82rem; }
+
+    /* ─── Live Upload Progress Bar ─── */
+    .up-prog-box {
+      display: none; margin-top: 12px; padding: 12px 14px; border-radius: 12px;
+      background: var(--sub-bg); border: 1px solid var(--border);
+    }
+    .up-prog-box.dark-box {
+      background: #16161c; border-color: rgba(255, 255, 255, 0.1); color: #ffffff;
+      margin-top: 0; margin-bottom: 14px;
+    }
+    .up-prog-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 8px; font-size: 0.84rem; font-weight: 500;
+    }
+    .up-prog-track {
+      width: 100%; height: 7px; border-radius: 9999px; overflow: hidden;
+      background: var(--bar-track);
+    }
+    .up-prog-box.dark-box .up-prog-track { background: rgba(255, 255, 255, 0.1); }
+    .up-prog-fill {
+      height: 100%; width: 0%; border-radius: 9999px;
+      background: linear-gradient(90deg, var(--primary), #818cf8);
+      transition: width 0.12s linear;
+    }
+    .up-prog-meta {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-top: 7px; font-size: 0.76rem; color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .up-prog-box.dark-box .up-prog-meta { color: #a1a1aa; }
+
+    /* ─── Events Map Insights & Sentry Hotspots ─── */
+    .evmap-insights {
+      margin-top: 14px; padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .evmap-stat-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+      margin-bottom: 12px;
+    }
+    .evmap-stat {
+      background: #16161c; border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px; padding: 9px 11px; min-width: 0;
+    }
+    .evmap-stat-val {
+      font-size: 1.05rem; font-weight: 600; color: #ffffff;
+      font-variant-numeric: tabular-nums; line-height: 1.2;
+    }
+    .evmap-stat-val.sentry { color: #ff6961; }
+    .evmap-stat-val.saved { color: #818cf8; }
+    .evmap-stat-lbl { font-size: 0.7rem; color: #a1a1aa; margin-top: 2px; }
+    .evmap-hotspots-title {
+      font-size: 0.73rem; font-weight: 600; letter-spacing: 0.04em;
+      text-transform: uppercase; color: #a1a1aa; margin-bottom: 7px;
+    }
+    .evmap-hotspots { display: flex; flex-wrap: wrap; gap: 7px; }
+    .evmap-hotspot-btn {
+      display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+      padding: 6px 11px; border-radius: 9999px;
+      background: #1a1a22; border: 1px solid rgba(255, 59, 48, 0.28);
+      color: #f4f4f5; font-family: inherit; font-size: 0.78rem; font-weight: 500;
+      cursor: pointer; transition: background 0.14s, border-color 0.14s;
+    }
+    .evmap-hotspot-btn:hover { background: #262632; border-color: #ff5b4d; }
+    .evmap-hs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 210px; }
+    .evmap-hs-cnt {
+      padding: 1px 7px; border-radius: 9999px; font-size: 0.7rem; font-weight: 700;
+      background: rgba(255, 59, 48, 0.22); color: #ff6961; font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    @media (max-width: 720px) {
+      .evmap-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* ─── Storage Breakdown Card ─── */
+    .sb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .sb-col { min-width: 0; }
+    .sb-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .sb-bar {
+      display: flex; width: 100%; height: 10px; border-radius: 9999px; overflow: hidden;
+      background: var(--bar-track); margin-bottom: 10px; gap: 1px;
+    }
+    .sb-seg { height: 100%; min-width: 3px; transition: width 0.25s ease; }
+    .sb-list { display: flex; flex-direction: column; gap: 6px; }
+    .sb-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 0.82rem; font-variant-numeric: tabular-nums;
+    }
+    .sb-lbl { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--text); }
+    .sb-dot { width: 8px; height: 8px; border-radius: 9999px; flex-shrink: 0; }
+    .sb-meta { color: var(--muted); white-space: nowrap; font-size: 0.78rem; }
+    @media (max-width: 760px) {
+      .sb-grid { grid-template-columns: 1fr; gap: 16px; }
+    }
     @media (max-width: 860px) {
       .cam-studio { padding: 12px 12px 14px; }
       .cam-grid { gap: 5px; }
@@ -1582,6 +1701,37 @@
           </div>
 
           <div class="card">
+            <div class="between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
+              <div>
+                <h2>Storage Breakdown</h2>
+                <div id="sbSummarySub" class="sub">Scanning TeslaCam &amp; media storage...</div>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn secondary small" onclick="loadStorageBreakdown()">Refresh</button>
+                <button id="pruneNowBtn" type="button" class="btn secondary small" onclick="pruneUploadedNow()">Prune Uploaded Clips</button>
+              </div>
+            </div>
+            <div class="sb-grid">
+              <div class="sb-col">
+                <div class="sb-head">
+                  <div class="eyebrow" style="margin:0">TeslaCam Footage</div>
+                  <span id="sbCamTotal" class="sub" style="margin:0">—</span>
+                </div>
+                <div id="sbCamBar" class="sb-bar"></div>
+                <div id="sbCamList" class="sb-list"><div class="sub">Loading...</div></div>
+              </div>
+              <div class="sb-col">
+                <div class="sb-head">
+                  <div class="eyebrow" style="margin:0">Music, Books &amp; Car Audio</div>
+                  <span id="sbMediaTotal" class="sub" style="margin:0">—</span>
+                </div>
+                <div id="sbMediaBar" class="sb-bar"></div>
+                <div id="sbMediaList" class="sb-list"><div class="sub">Loading...</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="between" style="margin-bottom:12px">
               <h2>Recent Sync Activity</h2>
               <span id="dataSub" class="sub" style="margin:0"></span>
@@ -1630,10 +1780,19 @@
                   </div>
                   <div id="viewerEventLoc" class="cam-head-sub">—</div>
                 </div>
-                <button type="button" class="ms-chip active" onclick="openDownloadClipModal()">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  Download
-                </button>
+                <div class="cam-head-acts">
+                  <button id="vPinBtn" type="button" class="cam-pin-btn" title="Pin clip to protect from auto-pruning" onclick="togglePinCurrentClip()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    <span id="vPinLabel">Pin</span>
+                  </button>
+                  <button type="button" class="ms-chip active" onclick="openDownloadClipModal()">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    Download
+                  </button>
+                  <button id="vDelBtn" type="button" class="cam-del-btn" title="Delete clip" aria-label="Delete clip" onclick="deleteCurrentClip()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  </button>
+                </div>
               </div>
 
               <!-- Camera Angle & Grid Switcher (4-Cam & HW4 6-Cam) -->
@@ -1719,6 +1878,7 @@
                   <button type="button" class="ms-chip active" data-ctype="all" onclick="setClipTypeFilter('all')">All</button>
                   <button type="button" class="ms-chip" data-ctype="SentryClips" onclick="setClipTypeFilter('SentryClips')">Sentry</button>
                   <button type="button" class="ms-chip" data-ctype="SavedClips" onclick="setClipTypeFilter('SavedClips')">Saved</button>
+                  <button type="button" class="ms-chip" data-ctype="pinned" onclick="setClipTypeFilter('pinned')">Pinned</button>
                 </div>
                 <select id="clipDateFilter" class="clips-date-sel" onchange="onClipDateFilterChange(this.value)"></select>
               </div>
@@ -1737,7 +1897,13 @@
                   <button type="button" class="ms-chip" data-mtype="SentryClips" onclick="setEvMapFilter('SentryClips')">Sentry</button>
                   <button type="button" class="ms-chip" data-mtype="SavedClips" onclick="setEvMapFilter('SavedClips')">Saved</button>
                 </div>
-                <div class="row" style="gap:8px">
+                <div class="row" style="gap:8px;flex-wrap:wrap">
+                  <select id="evMapDateFilter" class="clips-date-sel" onchange="onEvMapDateFilterChange(this.value)">
+                    <option value="all">All Time</option>
+                    <option value="today">Today</option>
+                    <option value="7d">Last 7 Days</option>
+                    <option value="30d">Last 30 Days</option>
+                  </select>
                   <span id="evMapSummary" class="pill" style="font-size:0.74rem">0 mapped clips</span>
                   <button type="button" class="ms-chip" style="height:28px;padding:0 11px;font-size:0.76rem" onclick="fitAllEventsMap()">Fit All</button>
                 </div>
@@ -1764,6 +1930,19 @@
                   <span class="evmap-leg-item"><span class="evmap-dot sentry"></span> Sentry Event</span>
                   <span class="evmap-leg-item"><span class="evmap-dot saved"></span> Saved Clip</span>
                   <span class="evmap-leg-item">Tap any pin or cluster to preview &amp; play</span>
+                </div>
+              </div>
+
+              <div id="evMapInsights" class="evmap-insights" style="display:none">
+                <div class="evmap-stat-grid">
+                  <div class="evmap-stat"><div id="evStatSentry" class="evmap-stat-val sentry">0</div><div class="evmap-stat-lbl">Sentry Triggers</div></div>
+                  <div class="evmap-stat"><div id="evStatSaved" class="evmap-stat-val saved">0</div><div class="evmap-stat-lbl">Saved Clips</div></div>
+                  <div class="evmap-stat"><div id="evStatMins" class="evmap-stat-val">0m</div><div class="evmap-stat-lbl">Recorded Duration</div></div>
+                  <div class="evmap-stat"><div id="evStatLocs" class="evmap-stat-val">0</div><div class="evmap-stat-lbl">Unique Locations</div></div>
+                </div>
+                <div id="evMapHotspotsWrap" style="display:none">
+                  <div class="evmap-hotspots-title">Top Sentry Hotspots</div>
+                  <div id="evMapHotspots" class="evmap-hotspots"></div>
                 </div>
               </div>
             </div>
@@ -1995,6 +2174,7 @@
 
           <!-- SUB: LOCK CHIME, BOOMBOX & LIGHTSHOW -->
           <div id="sub-media-tesla" class="subview">
+            <div id="teslaStudioProgress" class="up-prog-box dark-box"></div>
             <div class="ms-pl-card">
               <div class="between" style="margin-bottom:12px">
                 <div>
@@ -2085,6 +2265,7 @@
                 <div id="uploadStatus" class="sub" style="color:var(--primary);margin-top:8px"></div>
                 <input id="u_files" type="file" multiple accept=".mp3,.m4a,.m4b,.flac,.ogg,.wav,.opus,.aac,.fseq" style="display:none" onchange="uploadMediaFiles(this.files)" />
               </div>
+              <div id="uploadProgressBox" class="up-prog-box"></div>
 
               <div style="margin-top:18px">
                 <div class="between" style="margin-bottom:8px">
@@ -2167,6 +2348,29 @@
                 <label class="switch"><input type="checkbox" id="s_prune_recent" /><span class="slider"></span></label>
               </div>
 
+              <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--divider)">
+                <div class="switch-row" style="border-top:none;padding-top:0">
+                  <div>
+                    <div class="switch-title">Sync Schedule / Quiet Hours</div>
+                    <div class="switch-desc">Only run automatic backups inside a chosen time window (e.g. overnight 22:00–06:00). Manual Sync Now always runs immediately.</div>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="s_sched_enabled" onchange="toggleSchedFields()" /><span class="slider"></span></label>
+                </div>
+                <div id="schedFieldsWrap" style="margin-top:10px">
+                  <div class="form-grid" style="margin-bottom:10px">
+                    <div><label>Sync Window Start (24h)</label><input id="s_sched_start" type="time" value="22:00" /></div>
+                    <div><label>Sync Window End (24h)</label><input id="s_sched_end" type="time" value="06:00" /></div>
+                  </div>
+                  <div class="switch-row" style="padding-bottom:0">
+                    <div>
+                      <div class="switch-title">Also schedule Music &amp; Audiobook downloads</div>
+                      <div class="switch-desc">Pause background YouTube &amp; Audiobookshelf downloads outside your sync window.</div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="s_sched_media" /><span class="slider"></span></label>
+                  </div>
+                </div>
+              </div>
+
               <div style="margin-top:18px"><button class="btn" onclick="saveGeneralSettings()">Save Settings</button></div>
             </div>
 
@@ -2198,6 +2402,27 @@
                 <button id="authDisableBtn" class="btn secondary small" style="display:none" onclick="saveDashboardAuth(false)">Disable Lock</button>
               </div>
             </div>
+
+            <div class="card">
+              <div class="between" style="margin-bottom:10px;gap:10px">
+                <div>
+                  <h2>Backup &amp; Restore Configuration</h2>
+                  <div class="sub">Export destinations, alerts, MQTT, quiet hours, YouTube playlists, and Audiobookshelf setup as JSON to migrate to a Pi or recover fast.</div>
+                </div>
+              </div>
+              <div style="margin:10px 0 14px">
+                <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;font-size:0.84rem;color:var(--text)">
+                  <input type="checkbox" id="cfgExportSecrets" checked style="width:auto;min-height:auto" />
+                  Include saved passwords, tokens &amp; API keys (required for zero-setup Pi migration; Dashboard lock password is never exported)
+                </label>
+              </div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn secondary small" onclick="exportConfigBackup()">Download Backup (.json)</button>
+                <button id="cfgImportBtn" type="button" class="btn small" onclick="document.getElementById('cfgImportFile').click()">Restore Backup (.json)</button>
+                <input id="cfgImportFile" type="file" accept=".json,application/json" style="display:none" onchange="importConfigBackup(this)" />
+              </div>
+              <div id="cfgBackupStatus" class="sub" style="margin-top:8px"></div>
+            </div>
           </div>
 
           <!-- SUB: ALERTS -->
@@ -2211,6 +2436,40 @@
                 <button class="btn small" onclick="openNotifModal()">+ Add Channel</button>
               </div>
               <div id="notifList"></div>
+            </div>
+
+            <div class="card">
+              <div class="between" style="margin-bottom:12px;gap:12px;align-items:flex-start;flex-wrap:nowrap">
+                <div style="flex:1;min-width:0">
+                  <h2>Home Assistant (MQTT Auto-Discovery)</h2>
+                  <div class="sub">Publishes 13 live entities (Sync Phase, CPU/RAM/SD/TeslaCam, Last Sentry Event, USB &amp; Wi-Fi status, Power Warning, Sync Now button, Auto-Sync switch).</div>
+                </div>
+                <span id="mqttConnBadge" class="pill" style="flex-shrink:0">Off</span>
+              </div>
+
+              <div class="switch-row" style="border-top:none;padding-top:4px">
+                <div>
+                  <div class="switch-title">Enable MQTT Bridge</div>
+                  <div class="switch-desc">Automatically registers your SentryVault device inside Home Assistant via MQTT Discovery.</div>
+                </div>
+                <label class="switch"><input type="checkbox" id="mq_enabled" /><span class="slider"></span></label>
+              </div>
+
+              <div class="form-grid" style="margin:14px 0">
+                <div><label>Broker URL</label><input id="mq_broker" placeholder="tcp://homeassistant.local:1883" /></div>
+                <div><label>Publish Interval (sec)</label><input id="mq_interval" type="number" min="5" max="3600" value="30" /></div>
+                <div><label>Username (optional)</label><input id="mq_user" placeholder="mqtt_user" autocomplete="off" /></div>
+                <div><label>Password (optional)</label><input id="mq_pass" type="password" placeholder="Leave blank or ******** to keep saved" autocomplete="new-password" /></div>
+                <div><label>Topic Prefix</label><input id="mq_prefix" placeholder="sentryvault" /></div>
+                <div><label>HA Discovery Prefix</label><input id="mq_disc" placeholder="homeassistant" /></div>
+              </div>
+
+              <div id="mqttErrSub" class="sub" style="color:var(--danger);margin-bottom:12px;display:none"></div>
+
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <button id="mqttTestBtn" type="button" class="btn secondary small" onclick="testMQTTConnection()">Test Broker</button>
+                <button type="button" class="btn small" onclick="saveMQTTSettings()">Save MQTT Settings</button>
+              </div>
             </div>
           </div>
 
@@ -2360,7 +2619,12 @@
           <span class="pill">ZIP</span>
         </button>
       </div>
-      <div class="eyebrow" style="margin:16px 0 4px">Single Camera Stream (Instant MP4)</div>
+      <div id="dlStitchWrap" style="display:none">
+        <div class="eyebrow" id="dlStitchTitle" style="margin:16px 0 2px">Entire Event — Stitched MP4</div>
+        <div class="sub" style="margin:0 0 6px;font-size:0.75rem">Merges every consecutive minute seamlessly via lossless stream-copy.</div>
+        <div id="dlStitchButtons" class="dl-stream-grid"></div>
+      </div>
+      <div class="eyebrow" style="margin:16px 0 4px">Current Minute Stream (Instant MP4)</div>
       <div id="dlAngleButtons" class="dl-stream-grid"></div>
       <div class="modal-foot">
         <button class="btn secondary small" onclick="closeModal('modal-download-clip')">Cancel</button>
@@ -2617,6 +2881,7 @@
         document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
         btn.classList.add("active");
         document.getElementById("sec-" + activeSection).classList.add("active");
+        if (activeSection === "dashboard") { loadStatus(); loadRuns(); loadStorageBreakdown(); }
         if (activeSection === "dashcam") { loadViewerEvents(); loadEvents(); }
         if (activeSection === "media") { loadYTPlaylists(); loadABSState(); loadStagedMedia(); loadTeslaStudio(); }
         if (activeSection === "settings") { loadLogs(); loadYtDlpStatus(); }
@@ -2695,6 +2960,85 @@
       }
       if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
       return data;
+    }
+
+    // XHR-based multipart uploader with live progress (%, MB/s, ETA), Cancel support, and 401 lock handling
+    function uploadWithProgress(url, formData, { onProgress, onController } = {}) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url, true);
+        const startedAt = performance.now();
+        let lastT = startedAt, lastLoaded = 0, smoothBps = 0;
+
+        if (onController) {
+          onController({ abort: () => xhr.abort() });
+        }
+
+        xhr.upload.addEventListener("progress", e => {
+          if (!onProgress) return;
+          const now = performance.now();
+          const dt = Math.max(0.05, (now - lastT) / 1000);
+          const instBps = (e.loaded - lastLoaded) / dt;
+          if (e.loaded > lastLoaded) {
+            smoothBps = smoothBps > 0 ? (smoothBps * 0.65 + instBps * 0.35) : instBps;
+            lastT = now;
+            lastLoaded = e.loaded;
+          }
+          const avgBps = e.loaded / Math.max(0.1, (now - startedAt) / 1000);
+          const bps = smoothBps > 0 ? smoothBps : avgBps;
+          const total = e.lengthComputable ? e.total : 0;
+          const pct = total > 0 ? Math.min(100, (e.loaded / total) * 100) : 0;
+          const etaSec = (total > 0 && bps > 0) ? Math.max(0, (total - e.loaded) / bps) : 0;
+          onProgress({ loaded: e.loaded, total, pct, bps, etaSec, processing: total > 0 && e.loaded >= total });
+        });
+
+        xhr.addEventListener("load", () => {
+          let data = {};
+          try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+          if (xhr.status === 401 && data.auth_required) {
+            showLockScreen();
+            reject(new Error("Dashboard locked"));
+            return;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data);
+          } else {
+            reject(new Error(data.error || ("HTTP " + xhr.status)));
+          }
+        });
+        xhr.addEventListener("error", () => reject(new Error("Network upload failed")));
+        xhr.addEventListener("abort", () => reject(new Error("Upload cancelled")));
+        xhr.send(formData);
+      });
+    }
+
+    function renderUploadProgressBox(boxId, label, prog, cancelFn) {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      if (!prog) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+      }
+      const pct = Math.min(100, Math.max(0, prog.pct || 0));
+      const speedTxt = prog.bps > 0 ? `${fmtBytes(prog.bps)}/s` : "Measuring...";
+      const etaTxt = prog.processing ? "Finishing on device..." : (prog.etaSec >= 1 ? `~${Math.ceil(prog.etaSec)}s left` : "");
+      const sizeTxt = prog.total > 0 ? `${fmtBytes(prog.loaded)} / ${fmtBytes(prog.total)}` : fmtBytes(prog.loaded);
+      box.style.display = "block";
+      box.innerHTML = `
+        <div class="up-prog-head">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(label)}</span>
+          <button type="button" class="btn secondary small" style="min-height:28px;height:28px;padding:0 10px;font-size:0.74rem" data-up-cancel="1">Cancel</button>
+        </div>
+        <div class="up-prog-track"><div class="up-prog-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <div class="up-prog-meta">
+          <span>${pct.toFixed(0)}% · ${escapeHtml(sizeTxt)}</span>
+          <span>${escapeHtml([speedTxt, etaTxt].filter(Boolean).join(" · "))}</span>
+        </div>`;
+      const cancelBtn = box.querySelector("[data-up-cancel]");
+      if (cancelBtn && cancelFn) {
+        cancelBtn.onclick = () => cancelFn();
+      }
     }
 
     function showLockScreen() {
@@ -2791,9 +3135,15 @@
         const warns = tel.health_warnings || [];
 
         document.getElementById("phasePill").textContent = fmtPhaseLabel(s.phase);
-        document.getElementById("phaseSub").textContent = s.paused ? "Auto-sync paused" : (s.wifi.connected ? "Ready on home Wi-Fi" : "Recording offline");
+        const phaseSubText = s.paused
+          ? "Auto-sync paused"
+          : (s.in_quiet_hours
+            ? `Quiet hours · window ${s.quiet_window_label || "scheduled"}`
+            : (s.wifi.connected ? "Ready on home Wi-Fi" : "Recording offline"));
+        document.getElementById("phaseSub").textContent = phaseSubText;
         const phIco = document.getElementById("swPhaseIco");
-        phIco.className = "sw-ico " + (["SYNCING","SYNCING_MEDIA","MOUNTING","DETACHING","PRUNING","REATTACHING"].includes(s.phase) ? "accent" : s.paused ? "warn" : s.last_error ? "danger" : "rec");
+        phIco.className = "sw-ico " + (["SYNCING","SYNCING_MEDIA","MOUNTING","DETACHING","PRUNING","REATTACHING"].includes(s.phase) ? "accent" : (s.paused || s.in_quiet_hours) ? "warn" : s.last_error ? "danger" : "rec");
+        updateMQTTStatusBadge();
 
         document.getElementById("gadgetPill").textContent = s.gadget_attached ? "Attached" : "Detached";
         document.getElementById("udcPill").textContent = "Link: " + (tel.udc_state || "—");
@@ -2915,8 +3265,85 @@
     }
 
     async function triggerSync() {
-      try { await api("/api/sync/now", { method: "POST" }); showToast("Sync started"); setTimeout(() => { loadStatus(); loadRuns(); }, 700); }
+      try { await api("/api/sync/now", { method: "POST" }); showToast("Sync started"); setTimeout(() => { loadStatus(); loadRuns(); loadStorageBreakdown(); }, 700); }
       catch (e) { showToast(e.message, true); }
+    }
+
+    // ─── Storage Breakdown & One-Tap Uploaded Clip Prune ───
+    function renderStorageColumn(barId, listId, totalId, buckets, totalBytes, emptyLabel, unitLabel) {
+      const bar = document.getElementById(barId);
+      const list = document.getElementById(listId);
+      const totEl = document.getElementById(totalId);
+      if (!bar || !list) return;
+      if (totEl) totEl.textContent = fmtBytes(totalBytes || 0);
+      const nonZero = (buckets || []).filter(b => b.bytes > 0 || b.count > 0);
+      if (!nonZero.length) {
+        bar.innerHTML = "";
+        list.innerHTML = `<div class="sub">${escapeHtml(emptyLabel)}</div>`;
+        return;
+      }
+      const denom = Math.max(1, totalBytes || nonZero.reduce((s, b) => s + (b.bytes || 0), 0));
+      bar.innerHTML = nonZero.filter(b => b.bytes > 0).map(b => {
+        const pct = Math.max(1.5, (b.bytes / denom) * 100);
+        return `<div class="sb-seg" style="width:${pct.toFixed(2)}%;background:${escapeHtml(b.color)}" title="${escapeHtml(b.label)}: ${fmtBytes(b.bytes)}"></div>`;
+      }).join("");
+      list.innerHTML = nonZero.map(b => `
+        <div class="sb-row">
+          <span class="sb-lbl"><span class="sb-dot" style="background:${escapeHtml(b.color)}"></span>${escapeHtml(b.label)}</span>
+          <span class="sb-meta">${Number(b.count) || 0} ${escapeHtml(unitLabel)} · ${fmtBytes(b.bytes)}</span>
+        </div>`).join("");
+    }
+    async function loadStorageBreakdown() {
+      try {
+        const d = await api("/api/storage/breakdown");
+        renderStorageColumn("sbCamBar", "sbCamList", "sbCamTotal", d.teslacam_buckets, d.teslacam_total_bytes,
+          d.cam_available ? "No TeslaCam footage recorded yet." : "Snapshot not mounted yet.", "clip(s)");
+        renderStorageColumn("sbMediaBar", "sbMediaList", "sbMediaTotal", d.media_buckets, d.media_total_bytes,
+          "No music, audiobooks, or car audio staged yet.", "file(s)");
+
+        const sub = document.getElementById("sbSummarySub");
+        const btn = document.getElementById("pruneNowBtn");
+        const reclaimClips = Number(d.reclaimable_clips) || 0;
+        const reclaimBytes = Number(d.reclaimable_bytes) || 0;
+        const pendingDel = Number(d.pending_delete_count) || 0;
+        if (sub) {
+          if (d.read_only) {
+            sub.textContent = "Read-only drive mounted (-teslacam) — pruning disabled.";
+          } else if (reclaimClips > 0 || pendingDel > 0) {
+            const parts = [];
+            if (reclaimClips > 0) parts.push(`${reclaimClips} uploaded clip(s) (${fmtBytes(reclaimBytes)}) ready to free`);
+            if (pendingDel > 0) parts.push(`${pendingDel} pending delete(s)`);
+            sub.textContent = parts.join(" · ") + " · Pinned clips are always protected.";
+          } else {
+            sub.textContent = "All un-uploaded & pinned clips protected — nothing eligible to prune.";
+          }
+        }
+        if (btn) {
+          if (d.read_only) {
+            btn.style.display = "none";
+          } else {
+            btn.style.display = "inline-flex";
+            btn.disabled = (reclaimClips === 0 && pendingDel === 0);
+            btn.textContent = reclaimClips > 0
+              ? `Prune Uploaded (${fmtBytes(reclaimBytes)})`
+              : (pendingDel > 0 ? `Apply ${pendingDel} Pending Delete(s)` : "Prune Uploaded Clips");
+          }
+        }
+      } catch (e) { console.error("storage breakdown:", e); }
+    }
+    async function pruneUploadedNow() {
+      if (!confirm("Prune all non-pinned clips that are already verified uploaded? Pinned clips and un-uploaded footage will never be deleted.")) return;
+      const btn = document.getElementById("pruneNowBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "Pruning..."; }
+      try {
+        const res = await api("/api/storage/prune", { method: "POST" });
+        showToast(res.message || "Storage cleanup complete");
+        await Promise.allSettled([loadStatus(), loadRuns(), loadStorageBreakdown()]);
+      } catch (e) {
+        showToast(e.message, true);
+      } finally {
+        loadStorageBreakdown();
+      }
     }
     async function togglePause() {
       const next = !(currentStatus?.paused);
@@ -2929,7 +3356,7 @@
     }
 
     function fmtPhaseLabel(p) {
-      const m = { RECORDING: "Recording", WAITING_IDLE: "Waiting Idle", DETACHING: "Detaching USB", MOUNTING: "Mounting", SYNCING: "Syncing Clips", SYNCING_MEDIA: "Syncing Media", PRUNING: "Pruning", REATTACHING: "Reattaching", PAUSED: "Paused", ERROR: "Error" };
+      const m = { RECORDING: "Recording", WAITING_IDLE: "Waiting Idle", QUIET_HOURS: "Quiet Hours", DETACHING: "Detaching USB", MOUNTING: "Mounting", SYNCING: "Syncing Clips", SYNCING_MEDIA: "Syncing Media", PRUNING: "Pruning", REATTACHING: "Reattaching", PAUSED: "Paused", ERROR: "Error" };
       return m[p] || p || "Idle";
     }
 
@@ -3894,20 +4321,39 @@
       fd.append("category", document.getElementById("u_cat").value);
       fd.append("subfolder", document.getElementById("u_sub").value.trim());
       for (const f of fileList) fd.append("files", f);
-      document.getElementById("uploadStatus").textContent = `Uploading ${fileList.length} file(s)...`;
+      const label = `Uploading ${fileList.length} file${fileList.length === 1 ? "" : "s"}...`;
+      document.getElementById("uploadStatus").textContent = "";
+      let ctrl = null;
+      renderUploadProgressBox("uploadProgressBox", label, { loaded: 0, total: 0, pct: 0, bps: 0 }, () => ctrl && ctrl.abort());
       try {
-        const res = await api("/api/media/upload", { method: "POST", body: fd });
+        const res = await uploadWithProgress("/api/media/upload", fd, {
+          onController: c => { ctrl = c; },
+          onProgress: p => renderUploadProgressBox("uploadProgressBox", label, p, () => ctrl && ctrl.abort()),
+        });
         document.getElementById("u_files").value = "";
+        renderUploadProgressBox("uploadProgressBox", "", null);
         document.getElementById("uploadStatus").textContent = `Queued ${res.uploaded.length} file(s) (${fmtBytes(res.total_bytes)})`;
         showToast("Files queued for car sync"); loadStagedMedia(); loadStatus();
-      } catch (e) { document.getElementById("uploadStatus").textContent = ""; showToast(e.message, true); }
+      } catch (e) {
+        renderUploadProgressBox("uploadProgressBox", "", null);
+        document.getElementById("uploadStatus").textContent = "";
+        showToast(e.message, e.message !== "Upload cancelled");
+      }
     }
     async function deleteStagedFile(enc) { try { await api("/api/media/staging?path=" + enc, { method: "DELETE" }); loadStagedMedia(); loadStatus(); } catch (e) { showToast(e.message, true); } }
 
-    // ─── Config, Destinations, Media Sources, Notifications ───
+    // ─── Config, Destinations, Media Sources, Notifications, MQTT ───
     async function loadConfig() {
       currentConfig = await api("/api/config");
-      renderDestinations(); renderMediaSources(); renderGeneralSettings(); renderNotifications();
+      renderDestinations(); renderMediaSources(); renderGeneralSettings(); renderNotifications(); renderMQTTSettings();
+    }
+    function toggleSchedFields() {
+      const en = document.getElementById("s_sched_enabled")?.checked;
+      const wrap = document.getElementById("schedFieldsWrap");
+      if (wrap) {
+        wrap.style.opacity = en ? "1" : "0.52";
+        wrap.style.pointerEvents = en ? "auto" : "none";
+      }
     }
     function renderGeneralSettings() {
       const c = currentConfig;
@@ -3923,6 +4369,11 @@
       document.getElementById("s_ret_enabled").checked = c.retention.enabled;
       document.getElementById("s_del_uploaded").checked = c.retention.delete_only_uploaded;
       document.getElementById("s_prune_recent").checked = c.retention.prune_recent_clips;
+      document.getElementById("s_sched_enabled").checked = !!c.sync.schedule_enabled;
+      document.getElementById("s_sched_start").value = c.sync.schedule_start || "22:00";
+      document.getElementById("s_sched_end").value = c.sync.schedule_end || "06:00";
+      document.getElementById("s_sched_media").checked = !!c.sync.schedule_apply_media;
+      toggleSchedFields();
       if (c.update) {
         document.getElementById("u_repo").value = c.update.repo || "";
         document.getElementById("u_token").value = c.update.github_token || "";
@@ -3937,13 +4388,121 @@
       c.sync.bandwidth_limit = document.getElementById("s_bwlimit").value.trim();
       c.sync.rclone_transfers = parseInt(document.getElementById("s_transfers").value, 10) || 1;
       c.sync.enabled = document.getElementById("s_sync_enabled").checked;
+      c.sync.schedule_enabled = document.getElementById("s_sched_enabled").checked;
+      c.sync.schedule_start = document.getElementById("s_sched_start").value || "22:00";
+      c.sync.schedule_end = document.getElementById("s_sched_end").value || "06:00";
+      c.sync.schedule_apply_media = document.getElementById("s_sched_media").checked;
       c.retention.enabled = document.getElementById("s_ret_enabled").checked;
       c.retention.max_age_days = parseInt(document.getElementById("s_max_age").value, 10) || 0;
       c.retention.max_usage_percent = parseInt(document.getElementById("s_max_pct").value, 10) || 80;
       c.retention.delete_only_uploaded = document.getElementById("s_del_uploaded").checked;
       c.retention.prune_recent_clips = document.getElementById("s_prune_recent").checked;
-      try { currentConfig = await api("/api/config", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(c) }); showToast("Settings saved"); }
+      try { currentConfig = await api("/api/config", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(c) }); showToast("Settings saved"); loadStatus(); }
       catch (e) { showToast(e.message, true); }
+    }
+
+    function renderMQTTSettings() {
+      const m = currentConfig?.mqtt || {};
+      document.getElementById("mq_enabled").checked = !!m.enabled;
+      document.getElementById("mq_broker").value = m.broker_url || "";
+      document.getElementById("mq_user").value = m.username || "";
+      document.getElementById("mq_pass").value = m.password || "";
+      document.getElementById("mq_prefix").value = m.topic_prefix || "sentryvault";
+      document.getElementById("mq_disc").value = m.discovery_prefix || "homeassistant";
+      document.getElementById("mq_interval").value = m.publish_interval_sec || 30;
+      updateMQTTStatusBadge();
+    }
+    function updateMQTTStatusBadge() {
+      const badge = document.getElementById("mqttConnBadge");
+      const errEl = document.getElementById("mqttErrSub");
+      if (!badge) return;
+      const enabled = !!currentConfig?.mqtt?.enabled;
+      const connected = !!currentStatus?.mqtt_connected;
+      const lastErr = currentStatus?.mqtt_last_error || "";
+      if (!enabled) {
+        badge.textContent = "Off";
+        badge.className = "pill";
+      } else if (connected) {
+        badge.textContent = "Connected";
+        badge.className = "pill ok";
+      } else if (lastErr) {
+        badge.textContent = "Error";
+        badge.className = "pill danger";
+      } else {
+        badge.textContent = "Connecting...";
+        badge.className = "pill warn";
+      }
+      if (errEl) {
+        errEl.style.display = (enabled && lastErr) ? "block" : "none";
+        errEl.textContent = lastErr ? ("MQTT error: " + lastErr) : "";
+      }
+    }
+    function readMQTTForm() {
+      return {
+        enabled: document.getElementById("mq_enabled").checked,
+        broker_url: document.getElementById("mq_broker").value.trim(),
+        username: document.getElementById("mq_user").value.trim(),
+        password: document.getElementById("mq_pass").value,
+        topic_prefix: document.getElementById("mq_prefix").value.trim() || "sentryvault",
+        discovery_prefix: document.getElementById("mq_disc").value.trim() || "homeassistant",
+        publish_interval_sec: parseInt(document.getElementById("mq_interval").value, 10) || 30,
+      };
+    }
+    async function testMQTTConnection() {
+      const btn = document.getElementById("mqttTestBtn");
+      const payload = readMQTTForm();
+      if (!payload.broker_url) { showToast("Enter a Broker URL first (e.g. tcp://192.168.0.10:1883)", true); return; }
+      btn.disabled = true; btn.textContent = "Testing...";
+      try {
+        const res = await api("/api/mqtt/test", { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) });
+        showToast(res.message || "Connected to MQTT broker!");
+      } catch (e) { showToast(e.message, true); }
+      finally { btn.disabled = false; btn.textContent = "Test Broker"; }
+    }
+    async function saveMQTTSettings() {
+      const c = structuredClone(currentConfig);
+      c.mqtt = readMQTTForm();
+      try {
+        currentConfig = await api("/api/config", { method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(c) });
+        renderMQTTSettings();
+        showToast("MQTT settings saved");
+        setTimeout(loadStatus, 1200);
+      } catch (e) { showToast(e.message, true); }
+    }
+
+    function exportConfigBackup() {
+      const inc = document.getElementById("cfgExportSecrets")?.checked !== false ? "1" : "0";
+      window.location.href = "/api/config/export?include_secrets=" + inc;
+      showToast("Downloading SentryVault backup JSON...");
+    }
+    async function importConfigBackup(inp) {
+      const file = inp?.files?.[0];
+      if (!file) return;
+      inp.value = "";
+      if (!confirm(`Restore configuration from "${file.name}"? This replaces your backup destinations, alerts, MQTT, quiet hours, and media queues (your Dashboard password stays unchanged).`)) {
+        return;
+      }
+      const btn = document.getElementById("cfgImportBtn");
+      const out = document.getElementById("cfgBackupStatus");
+      if (btn) { btn.disabled = true; btn.textContent = "Restoring..."; }
+      if (out) out.textContent = "Importing backup...";
+      try {
+        const text = await file.text();
+        JSON.parse(text); // Validate JSON client-side before uploading
+        const res = await api("/api/config/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: text,
+        });
+        if (out) out.textContent = res.message || "Backup restored successfully!";
+        showToast(res.message || "Backup restored!");
+        await Promise.allSettled([loadConfig(), loadStatus(), loadYTPlaylists(), loadABSState(), loadStorageBreakdown()]);
+      } catch (e) {
+        if (out) out.textContent = "Import failed: " + e.message;
+        showToast("Import failed: " + e.message, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Restore Backup (.json)"; }
+      }
     }
 
     function renderDestinations() {
@@ -4144,7 +4703,7 @@
     }
 
     // ─── Dashcam Viewer (Mobile-First Tesla-Style Player, 6-Cam HW4, Map & Date Groups) ───
-    let viewerEvents = [], viewerMaster = null, viewerEventIdx = 0, viewerSegIdx = 0;
+    let viewerEvents = [], viewerReadOnly = false, viewerMaster = null, viewerEventIdx = 0, viewerSegIdx = 0;
     let viewerSpeedIdx = 1, viewerCamMode = window.innerWidth <= 768 ? "front" : "grid4";
     let clipTypeFilter = "all", clipDateFilter = "recent", clipDaysShown = 3;
     let expandedClipDays = new Set(), viewerMapHidden = false, viewerMapZoom = 16, viewerMapLat = null, viewerMapLon = null;
@@ -4578,7 +5137,8 @@
 
     // ─── All-Events Interactive Map View (MapLibre Vector + GPU Clustering + Offline Fallback) ───
     let evGLMap = null, evGLReady = false;
-    let evMapFilter = "all";
+    let evMapFilter = "all", evMapDateFilter = "all";
+    let evMapHotspotsData = [];
     let evMapCenterLat = 37.3861, evMapCenterLon = -122.0839, evMapZoom = 12;
     let evMapFittedOnce = false;
     let evMapSelected = null; // { type: 'single', origIdx } | { type: 'cluster', items: [...] }
@@ -4774,16 +5334,100 @@
       const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
       return { lat: Math.max(-85, Math.min(85, lat)), lon: ((lon + 540) % 360) - 180 };
     }
+    function matchesEvMapDate(ev, range) {
+      if (!range || range === "all") return true;
+      const d = parseClipLocalDate(ev?.event_time);
+      if (!d) return false;
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      if (range === "today") return d >= startOfToday;
+      const days = range === "7d" ? 7 : range === "30d" ? 30 : 0;
+      if (days <= 0) return true;
+      const cutoff = new Date(startOfToday.getTime() - (days - 1) * 86400000);
+      return d >= cutoff;
+    }
     function getMappedViewerEvents(filterType) {
       const out = [];
       for (let i = 0; i < viewerEvents.length; i++) {
         const ev = viewerEvents[i];
         const lat = parseFloat(ev?.est_lat), lon = parseFloat(ev?.est_lon);
         if (isNaN(lat) || isNaN(lon)) continue;
+        if (!matchesEvMapDate(ev, evMapDateFilter)) continue;
         if (filterType && filterType !== "all" && ev.folder_type !== filterType) continue;
         out.push({ ev, origIdx: i, lat, lon });
       }
       return out;
+    }
+    function onEvMapDateFilterChange(val) {
+      evMapDateFilter = val || "all";
+      evMapSelected = null;
+      fitAllEventsMap();
+    }
+    function renderEvMapInsights(items) {
+      const box = document.getElementById("evMapInsights");
+      if (!box) return;
+      if (!items.length) {
+        box.style.display = "none";
+        evMapHotspotsData = [];
+        return;
+      }
+      box.style.display = "block";
+      let sentryCnt = 0, savedCnt = 0, totalMins = 0;
+      const uniqLocs = new Set();
+      const sentryGroups = new Map();
+
+      for (const it of items) {
+        const ev = it.ev;
+        const segs = Math.max(1, (ev.segments || []).length);
+        totalMins += segs;
+        const locLabel = [ev.street, ev.city].filter(Boolean).join(", ");
+        const locKey = locLabel ? locLabel.toLowerCase() : `${it.lat.toFixed(3)},${it.lon.toFixed(3)}`;
+        uniqLocs.add(locKey);
+
+        if (ev.folder_type === "SentryClips") {
+          sentryCnt++;
+          let g = sentryGroups.get(locKey);
+          if (!g) {
+            g = { label: locLabel || `${it.lat.toFixed(4)}, ${it.lon.toFixed(4)}`, latSum: 0, lonSum: 0, items: [] };
+            sentryGroups.set(locKey, g);
+          }
+          g.latSum += it.lat;
+          g.lonSum += it.lon;
+          g.items.push(it);
+        } else {
+          savedCnt++;
+        }
+      }
+
+      document.getElementById("evStatSentry").textContent = String(sentryCnt);
+      document.getElementById("evStatSaved").textContent = String(savedCnt);
+      document.getElementById("evStatMins").textContent = totalMins >= 60 ? `${(totalMins / 60).toFixed(1)}h` : `${totalMins}m`;
+      document.getElementById("evStatLocs").textContent = String(uniqLocs.size);
+
+      const hotspots = [...sentryGroups.values()]
+        .sort((a, b) => b.items.length - a.items.length)
+        .slice(0, 4)
+        .map(g => ({
+          label: g.label,
+          lat: g.latSum / g.items.length,
+          lon: g.lonSum / g.items.length,
+          items: g.items,
+        }));
+      evMapHotspotsData = hotspots;
+
+      const hsWrap = document.getElementById("evMapHotspotsWrap");
+      const hsBox = document.getElementById("evMapHotspots");
+      if (hotspots.length && hsWrap && hsBox) {
+        hsWrap.style.display = "block";
+        hsBox.innerHTML = hotspots.map((h, idx) => `
+          <button type="button" class="evmap-hotspot-btn" data-evmap-hs="${idx}" title="Jump to ${escapeHtml(h.label)}">
+            <span class="evmap-dot sentry"></span>
+            <span class="evmap-hs-name">${escapeHtml(h.label)}</span>
+            <span class="evmap-hs-cnt">${h.items.length}</span>
+          </button>`).join("");
+      } else if (hsWrap) {
+        hsWrap.style.display = "none";
+      }
     }
     function updateEvMapFilterCounts() {
       const allMapped = getMappedViewerEvents("all");
@@ -4844,6 +5488,10 @@
           evGLMap.fitBounds(bounds, { padding: 56, maxZoom: 16, duration: 420 });
         }
         evMapFittedOnce = true;
+        updateEvMapFilterCounts();
+        const sumEl = document.getElementById("evMapSummary");
+        if (sumEl) sumEl.textContent = `${items.length} mapped clip${items.length === 1 ? "" : "s"}`;
+        renderEvMapInsights(items);
         renderEvMapSheet();
         return;
       }
@@ -4957,8 +5605,8 @@
             <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
           </div>
           <div class="evmap-smeta">
-            <div class="evmap-stitle">${escapeHtml(ev.reason || "Dashcam Clip")}</div>
-            <div class="evmap-ssub">${escapeHtml(fmtClipFriendlyWhen(ev))}${segs > 1 ? " · " + segs + "m" : ""}</div>
+            <div class="evmap-stitle">${ev.pinned ? '<span class="clip-pin-star">★</span>' : ''}${escapeHtml(ev.reason || "Dashcam Clip")}</div>
+            <div class="evmap-ssub">${escapeHtml(fmtClipFriendlyWhen(ev))}${segs > 1 ? " · " + segs + "m" : ""}${ev.pinned ? " · Pinned" : ""}</div>
             ${loc ? `<div class="evmap-ssub">${escapeHtml(loc)}</div>` : ""}
           </div>
           <div class="evmap-sacts">
@@ -5020,6 +5668,7 @@
       updateEvMapFilterCounts();
       const items = getMappedViewerEvents(evMapFilter);
       if (sumEl) sumEl.textContent = `${items.length} mapped clip${items.length === 1 ? "" : "s"}`;
+      renderEvMapInsights(items);
 
       if (!items.length) {
         tilesEl.innerHTML = "";
@@ -5109,6 +5758,32 @@
       const sheet = document.getElementById("evMapSheet");
       if (!stage || !pinsEl || !sheet) return;
       evMapWired = true;
+
+      // Delegated clicks on Top Sentry Hotspots
+      const hsBox = document.getElementById("evMapHotspots");
+      if (hsBox) {
+        hsBox.addEventListener("click", ev => {
+          const btn = ev.target.closest("[data-evmap-hs]");
+          if (!btn) return;
+          const hs = evMapHotspotsData[Number(btn.dataset.evmapHs)];
+          if (!hs) return;
+          if (hs.items.length === 1) {
+            evMapSelected = { type: "single", origIdx: hs.items[0].origIdx };
+          } else {
+            evMapSelected = { type: "cluster", items: hs.items, lat: hs.lat, lon: hs.lon };
+          }
+          if (evGLMap) {
+            syncEvGLSource();
+            evGLMap.easeTo({ center: [hs.lon, hs.lat], zoom: 16, duration: 420 });
+            renderEvMapSheet();
+          } else {
+            evMapCenterLat = hs.lat;
+            evMapCenterLon = hs.lon;
+            evMapZoom = 16;
+            renderAllEventsMap(false);
+          }
+        });
+      }
 
       // Delegated clicks on pins & clusters
       pinsEl.addEventListener("click", ev => {
@@ -5297,12 +5972,15 @@
       // Update type pill counts
       const sentryCnt = viewerEvents.filter(e => e.folder_type === "SentryClips").length;
       const savedCnt = viewerEvents.filter(e => e.folder_type === "SavedClips").length;
+      const pinnedCnt = viewerEvents.filter(e => !!e.pinned).length;
       document.querySelector('#clipTypeFilters [data-ctype="all"]').textContent = `All (${viewerEvents.length})`;
       document.querySelector('#clipTypeFilters [data-ctype="SentryClips"]').textContent = `Sentry (${sentryCnt})`;
       document.querySelector('#clipTypeFilters [data-ctype="SavedClips"]').textContent = `Saved (${savedCnt})`;
+      const pinChip = document.querySelector('#clipTypeFilters [data-ctype="pinned"]');
+      if (pinChip) pinChip.textContent = `Pinned (${pinnedCnt})`;
 
       const filtered = viewerEvents.map((ev, origIdx) => ({ ev, origIdx }))
-        .filter(({ ev }) => clipTypeFilter === "all" || ev.folder_type === clipTypeFilter);
+        .filter(({ ev }) => clipTypeFilter === "all" || (clipTypeFilter === "pinned" ? !!ev.pinned : ev.folder_type === clipTypeFilter));
 
       // Group filtered events by date (preserving newest-first order)
       const byDay = new Map();
@@ -5351,7 +6029,7 @@
               <span class="ev-dot ${isSentry ? 'sentry' : 'saved'}">${isSentry ? 'Sentry' : 'Saved'}</span>
             </div>
             <div class="clip-row-meta">
-              <div class="clip-row-title">${escapeHtml(ev.reason || "Dashcam Clip")}</div>
+              <div class="clip-row-title">${ev.pinned ? '<span class="clip-pin-star" title="Pinned — Keep Forever">★</span>' : ''}${escapeHtml(ev.reason || "Dashcam Clip")}</div>
               <div class="clip-row-sub">${escapeHtml(fmtClipClock(ev.event_time))}${loc ? " · " + escapeHtml(loc) : ""}${segs > 1 ? " · " + segs + "m" : ""}</div>
             </div>
           </button>`;
@@ -5389,7 +6067,7 @@
           <td data-label="Preview">${thumbCell}</td>
           <td data-label="Time">${escapeHtml(fmtTime(ev.event_time))}</td>
           <td data-label="Type"><span class="pill ${ev.folder_type==='SentryClips'?'danger':'accent'}">${escapeHtml(ev.folder_type)}</span></td>
-          <td data-label="Trigger">${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${escapeHtml(ev.camera)})`:""}</td>
+          <td data-label="Trigger">${ev.pinned ? '<span class="clip-pin-star" title="Pinned">★</span>' : ''}${escapeHtml(ev.reason||"—")} ${ev.camera?`(Cam ${escapeHtml(ev.camera)})`:""}</td>
           <td data-label="Location">${locCell}</td>
           <td data-label="Size">${Number(ev.clip_count)||0} (${fmtBytes(ev.total_bytes)})</td>
           <td data-label="Destinations">${Object.keys(ev.uploads||{}).map(id=>`<span class="pill ok">${escapeHtml(id)}</span>`).join(" ") || '<span class="pill warn">Pending</span>'}</td>
@@ -5399,6 +6077,7 @@
     async function loadViewerEvents() {
       const data = await api("/api/viewer/events");
       viewerEvents = data.events || [];
+      viewerReadOnly = !!data.read_only;
       const emptyBox = document.getElementById("viewerEmptyBox");
       const playerCard = document.getElementById("viewerPlayerCard");
       if (!data.available || !viewerEvents.length) {
@@ -5418,6 +6097,69 @@
       }
     }
     async function refreshViewerSnapshot() { try { await api("/api/viewer/refresh", { method: "POST" }); showToast("Snapshot refreshed"); loadViewerEvents(); loadStatus(); } catch (e) { showToast(e.message, true); } }
+    function updateViewerPinDelControls(ev) {
+      const pinBtn = document.getElementById("vPinBtn");
+      const pinLbl = document.getElementById("vPinLabel");
+      const delBtn = document.getElementById("vDelBtn");
+      if (pinBtn && pinLbl) {
+        const pinned = !!ev?.pinned;
+        pinBtn.classList.toggle("pinned", pinned);
+        pinLbl.textContent = pinned ? "Pinned" : "Pin";
+        const svg = pinBtn.querySelector("svg");
+        if (svg) svg.setAttribute("fill", pinned ? "currentColor" : "none");
+      }
+      if (delBtn) {
+        delBtn.style.display = viewerReadOnly ? "none" : "inline-flex";
+      }
+    }
+    async function togglePinCurrentClip() {
+      const ev = viewerEvents[viewerEventIdx];
+      if (!ev) return;
+      const next = !ev.pinned;
+      try {
+        await api("/api/viewer/pin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: ev.key, pinned: next }),
+        });
+        ev.pinned = next;
+        updateViewerPinDelControls(ev);
+        renderViewerEventGroups();
+        if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
+          renderEvMapSheet();
+        }
+        showToast(next ? "Clip pinned — protected from auto-pruning" : "Clip unpinned");
+      } catch (e) { showToast(e.message, true); }
+    }
+    async function deleteCurrentClip() {
+      const ev = viewerEvents[viewerEventIdx];
+      if (!ev) return;
+      if (viewerReadOnly) { showToast("Read-only drive mounted — delete disabled", true); return; }
+      const msg = currentStatus?.mock_mode
+        ? `Permanently delete "${ev.reason || ev.key}"? This cannot be undone.`
+        : `Delete "${ev.reason || ev.key}"? It will be hidden immediately and permanently removed on the next TeslaCam sync.`;
+      if (!confirm(msg)) return;
+      try {
+        const res = await api("/api/viewer/event?key=" + encodeURIComponent(ev.key), { method: "DELETE" });
+        camAngles.forEach(a => { const v = document.getElementById("vid_" + a); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } });
+        viewerEvents.splice(viewerEventIdx, 1);
+        evMapSelected = null;
+        if (!viewerEvents.length) {
+          document.getElementById("viewerEmptyBox").style.display = "block";
+          document.getElementById("viewerPlayerCard").style.display = "none";
+          document.getElementById("viewerStripWrap").style.display = "none";
+          document.getElementById("viewerNotice").textContent = "No recorded clips left.";
+        } else {
+          if (viewerEventIdx >= viewerEvents.length) viewerEventIdx = viewerEvents.length - 1;
+          selectViewerEvent(viewerEventIdx, false);
+        }
+        if (document.getElementById("sub-dashcam-map")?.classList.contains("active")) {
+          renderAllEventsMap(false);
+        }
+        showToast(res.message || "Clip deleted");
+        loadStatus();
+      } catch (e) { showToast(e.message, true); }
+    }
     function selectViewerEvent(idx, scrollTop) {
       if (typeof idx === "number") viewerEventIdx = idx;
       const ev = viewerEvents[viewerEventIdx];
@@ -5434,6 +6176,7 @@
       if (loc) subParts.push(loc);
       if (ev.camera && ev.camera !== "Unknown") subParts.push(ev.camera + " Cam");
       document.getElementById("viewerEventLoc").textContent = subParts.join(" · ");
+      updateViewerPinDelControls(ev);
       updateViewerMap(ev);
 
       const segs = ev.segments || [];
@@ -5474,12 +6217,44 @@
       document.getElementById("dlClipSub").textContent = `${ev.reason || "Clip"} · ${fmtClipFriendlyWhen(ev)}${segs.length > 1 ? ` · Min ${viewerSegIdx + 1} of ${segs.length}` : ""}`;
       document.getElementById("dlGridLabel").textContent = hasPillars ? "All Cameras (6-Cam Grid MP4)" : "All Cameras (2×2 Grid MP4)";
 
+      const stitchWrap = document.getElementById("dlStitchWrap");
+      const stitchBtns = document.getElementById("dlStitchButtons");
+      if (stitchWrap && stitchBtns) {
+        if (segs.length > 1) {
+          const stitchAngles = camAngles.filter(a => segs.some(s => !!s.angles?.[a]));
+          document.getElementById("dlStitchTitle").textContent = `Entire Event — All ${segs.length} Minutes Stitched (MP4)`;
+          stitchBtns.innerHTML = stitchAngles.map(a => `
+            <button type="button" class="dl-opt-btn" data-dl-mode="stitch" data-dl-angle="${escapeHtml(a)}">
+              <span>${escapeHtml(camAngleLabels[a] || a)}</span>
+              <span class="pill accent" style="font-size:10px">${segs.length}m</span>
+            </button>`).join("");
+          if (!stitchBtns.dataset.wired) {
+            stitchBtns.dataset.wired = "1";
+            stitchBtns.addEventListener("click", e => {
+              const b = e.target.closest("[data-dl-mode]");
+              if (b) downloadClipStream(b.dataset.dlMode, b.dataset.dlAngle);
+            });
+          }
+          stitchWrap.style.display = stitchAngles.length ? "block" : "none";
+        } else {
+          stitchWrap.style.display = "none";
+        }
+      }
+
       const avail = camAngles.filter(a => !!seg.angles?.[a]);
-      document.getElementById("dlAngleButtons").innerHTML = avail.length ? avail.map(a => `
-        <button type="button" class="dl-opt-btn" onclick="downloadClipStream('angle','${a}')">
+      const angBox = document.getElementById("dlAngleButtons");
+      angBox.innerHTML = avail.length ? avail.map(a => `
+        <button type="button" class="dl-opt-btn" data-dl-mode="angle" data-dl-angle="${escapeHtml(a)}">
           <span>${escapeHtml(camAngleLabels[a] || a)}</span>
           <span class="pill" style="font-size:10px">MP4</span>
         </button>`).join("") : '<div class="sub">No individual streams available.</div>';
+      if (!angBox.dataset.wired) {
+        angBox.dataset.wired = "1";
+        angBox.addEventListener("click", e => {
+          const b = e.target.closest("[data-dl-mode]");
+          if (b) downloadClipStream(b.dataset.dlMode, b.dataset.dlAngle);
+        });
+      }
       openModal("modal-download-clip");
     }
     function downloadClipStream(mode, angle) {
@@ -5489,10 +6264,12 @@
       closeModal("modal-download-clip");
       const hasPillars = !!(seg.angles?.left_pillar || seg.angles?.right_pillar);
       const params = new URLSearchParams({ key: ev.key, segment: seg.timestamp, mode });
-      if (mode === "angle" && angle) params.set("angle", angle);
+      if ((mode === "angle" || mode === "stitch") && angle) params.set("angle", angle);
       if (mode === "grid") {
         if (viewerCamMode === "grid6" || hasPillars) params.set("layout", "6");
         showToast(`Rendering ${hasPillars || viewerCamMode === "grid6" ? "6-camera" : "2×2"} composite MP4 — download will start shortly...`);
+      } else if (mode === "stitch") {
+        showToast(`Stitching full ${(ev.segments || []).length}-minute ${camAngleLabels[angle] || angle} MP4...`);
       } else if (mode === "angle") {
         showToast(`Downloading ${camAngleLabels[angle] || angle} camera MP4...`);
       }
@@ -5549,20 +6326,32 @@
       const inp = document.getElementById("chime_file");
       if (!inp.files || !inp.files.length) { showToast("Choose an audio file first", true); return; }
       const btn = document.getElementById("chimeBtn"), out = document.getElementById("chimeOut");
-      btn.disabled = true; btn.textContent = "Converting..."; out.textContent = "Converting & sizing under 1 MB via ffmpeg...";
+      btn.disabled = true; btn.textContent = "Uploading..."; out.textContent = "Uploading & converting under 1 MB via ffmpeg...";
+      let ctrl = null;
+      const label = `Uploading ${inp.files[0].name} for LockChime.wav...`;
+      renderUploadProgressBox("teslaStudioProgress", label, { loaded: 0, total: 0, pct: 0, bps: 0 }, () => ctrl && ctrl.abort());
       try {
         const fd = new FormData();
         fd.append("file", inp.files[0]);
         fd.append("start_sec", document.getElementById("chime_start").value || "0");
         fd.append("duration_sec", document.getElementById("chime_dur").value || "5");
-        const data = await api("/api/media/lockchime", { method: "POST", body: fd });
+        const data = await uploadWithProgress("/api/media/lockchime", fd, {
+          onController: c => { ctrl = c; },
+          onProgress: p => {
+            if (p.processing) btn.textContent = "Converting...";
+            renderUploadProgressBox("teslaStudioProgress", label, p, () => ctrl && ctrl.abort());
+          },
+        });
         inp.value = "";
         document.getElementById("chimeFileLabel").textContent = "Tap to choose audio file";
         out.textContent = `Converted LockChime.wav (${fmtBytes(data.size_bytes)}) — ready to sync to car!`;
         showToast("LockChime.wav ready for car!");
         loadTeslaStudio(); loadStatus();
-      } catch (e) { out.textContent = e.message; showToast(e.message, true); }
-      finally { btn.disabled = false; btn.textContent = "Convert & Save"; }
+      } catch (e) { out.textContent = e.message; showToast(e.message, e.message !== "Upload cancelled"); }
+      finally {
+        renderUploadProgressBox("teslaStudioProgress", "", null);
+        btn.disabled = false; btn.textContent = "Convert & Save";
+      }
     }
     async function deleteLockChime() {
       if (!confirm("Remove LockChime.wav?")) return;
@@ -5573,21 +6362,37 @@
       if (!files || !files.length) return;
       const fd = new FormData(); fd.append("category", "LightShow");
       for (const f of files) fd.append("files", f);
+      let ctrl = null;
+      const label = `Uploading ${files.length} LightShow file${files.length === 1 ? "" : "s"}...`;
+      renderUploadProgressBox("teslaStudioProgress", label, { loaded: 0, total: 0, pct: 0, bps: 0 }, () => ctrl && ctrl.abort());
       try {
-        const data = await api("/api/media/upload", { method: "POST", body: fd });
+        const data = await uploadWithProgress("/api/media/upload", fd, {
+          onController: c => { ctrl = c; },
+          onProgress: p => renderUploadProgressBox("teslaStudioProgress", label, p, () => ctrl && ctrl.abort()),
+        });
+        document.getElementById("ls_files").value = "";
         showToast(`Staged ${data.uploaded?.length || files.length} LightShow file(s)`);
         loadTeslaStudio(); loadStatus();
-      } catch (e) { showToast(e.message, true); }
+      } catch (e) { showToast(e.message, e.message !== "Upload cancelled"); }
+      finally { renderUploadProgressBox("teslaStudioProgress", "", null); }
     }
     async function uploadBoomboxFiles(files) {
       if (!files || !files.length) return;
       const fd = new FormData(); fd.append("category", "Boombox");
       for (const f of files) fd.append("files", f);
+      let ctrl = null;
+      const label = `Uploading ${files.length} Boombox sound${files.length === 1 ? "" : "s"}...`;
+      renderUploadProgressBox("teslaStudioProgress", label, { loaded: 0, total: 0, pct: 0, bps: 0 }, () => ctrl && ctrl.abort());
       try {
-        const data = await api("/api/media/upload", { method: "POST", body: fd });
+        const data = await uploadWithProgress("/api/media/upload", fd, {
+          onController: c => { ctrl = c; },
+          onProgress: p => renderUploadProgressBox("teslaStudioProgress", label, p, () => ctrl && ctrl.abort()),
+        });
+        document.getElementById("bb_files").value = "";
         showToast(`Staged ${data.uploaded?.length || files.length} Boombox sound(s)`);
         loadTeslaStudio(); loadStatus();
-      } catch (e) { showToast(e.message, true); }
+      } catch (e) { showToast(e.message, e.message !== "Upload cancelled"); }
+      finally { renderUploadProgressBox("teslaStudioProgress", "", null); }
     }
     function bindViewerVideo(v, ev, filename, spd) {
       v.dataset.loaded = "1";
@@ -5942,6 +6747,7 @@
         await loadConfig();
         await loadStatus();
         await loadRuns();
+        loadStorageBreakdown();
         scheduleNextPoll();
       }
     })();

@@ -21,6 +21,7 @@ import (
 	"sentryvault/internal/gadget"
 	"sentryvault/internal/logging"
 	"sentryvault/internal/media"
+	"sentryvault/internal/mqtt"
 	"sentryvault/internal/notify"
 	"sentryvault/internal/state"
 	"sentryvault/internal/storage"
@@ -199,12 +200,17 @@ func main() {
 		wifi.StartFirmwareWatchdog(ctx, logger)
 	}
 
+	mqttBridge := mqtt.NewBridge(store, ledger, engine, logger, Version)
+	engine.SetMQTTStatusFunc(mqttBridge.Status)
+
 	go wifiMgr.EnsureBootConnectivity(ctx)
 	ytGrabber.Start(ctx)
 	absGrabber.Start(ctx)
 	engine.Start(ctx)
+	mqttBridge.Start(ctx)
 
 	webSrv := web.NewServer(store, ledger, engine, logger)
+	webSrv.SetReadOnlyViewer(*teslaCamDir != "")
 	webSrv.SetWiFiManager(wifiMgr)
 	webSrv.SetYTGrabber(ytGrabber)
 	webSrv.SetABSGrabber(absGrabber)

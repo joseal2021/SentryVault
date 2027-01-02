@@ -20,6 +20,7 @@ import (
 	"sentryvault/internal/config"
 	"sentryvault/internal/logging"
 	"sentryvault/internal/media"
+	"sentryvault/internal/mqtt"
 	"sentryvault/internal/state"
 	"sentryvault/internal/storage"
 	"sentryvault/internal/syncer"
@@ -38,8 +39,9 @@ type Server struct {
 	wifiMgr     *wifi.Manager
 	ytGrabber   *media.YTAutoGrabber
 	absGrabber  *media.ABSAutoGrabber
-	updater     *updater.Updater
-	sessions    *sessionManager
+	updater        *updater.Updater
+	readOnlyViewer bool
+	sessions       *sessionManager
 	authLimiter *authRateLimiter
 	pbkdf2Sem   chan struct{}
 	exportSem   chan struct{}
@@ -78,6 +80,10 @@ func (s *Server) SetABSGrabber(g *media.ABSAutoGrabber) {
 
 func (s *Server) SetUpdater(u *updater.Updater) {
 	s.updater = u
+}
+
+func (s *Server) SetReadOnlyViewer(ro bool) {
+	s.readOnlyViewer = ro
 }
 
 func (s *Server) tempDir() string {
@@ -199,8 +205,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/gadget/toggle", s.handleToggleGadget)
 	s.mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	s.mux.HandleFunc("PUT /api/config", s.handleUpdateConfig)
+	s.mux.HandleFunc("GET /api/config/export", s.handleConfigExport)
+	s.mux.HandleFunc("POST /api/config/import", s.handleConfigImport)
+	s.mux.HandleFunc("GET /api/storage/breakdown", s.handleStorageBreakdown)
+	s.mux.HandleFunc("POST /api/storage/prune", s.handleStoragePrune)
 	s.mux.HandleFunc("POST /api/destinations/test", s.handleTestDestination)
 	s.mux.HandleFunc("POST /api/notifications/test", s.handleTestNotification)
+	s.mux.HandleFunc("POST /api/mqtt/test", s.handleTestMQTT)
 	s.mux.HandleFunc("GET /api/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/runs", s.handleRuns)
 	s.mux.HandleFunc("GET /api/logs", s.handleLogs)
@@ -217,6 +228,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/tools/ytdlp/update", s.handleYtDlpUpdate)
 	s.mux.HandleFunc("GET /api/viewer/events", s.handleViewerEvents)
 	s.mux.HandleFunc("POST /api/viewer/refresh", s.handleViewerRefresh)
+	s.mux.HandleFunc("POST /api/viewer/pin", s.handleViewerPin)
+	s.mux.HandleFunc("DELETE /api/viewer/event", s.handleViewerDeleteEvent)
 	s.mux.HandleFunc("GET /api/viewer/video", s.handleViewerVideo)
 	s.mux.HandleFunc("GET /api/viewer/thumb", s.handleViewerThumb)
 	s.mux.HandleFunc("GET /api/viewer/export", s.handleViewerExport)
@@ -399,6 +412,27 @@ func (s *Server) handleTestNotification(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "message": "Test notification sent!"})
+}
+
+func (s *Server) handleTestMQTT(w http.ResponseWriter, r *http.Request) {
+	var mcfg config.MQTTConfig
+	if err := json.NewDecoder(r.Body).Decode(&mcfg); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid MQTT JSON")
+		return
+	}
+	existing := s.store.Get()
+	tmp := existing
+	tmp.MQTT = mcfg
+	config.PreserveRedactedSecrets(&existing, &tmp)
+	if strings.TrimSpace(tmp.MQTT.BrokerURL) == "" {
+		writeError(w, http.StatusBadRequest, "broker_url is required")
+		return
+	}
+	if err := mqtt.TestBrokerConnection(r.Context(), tmp.MQTT); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "message": "Connected to MQTT broker!"})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -641,10 +675,27 @@ type viewerEventDTO struct {
 	EstLon     string                `json:"est_lon,omitempty"`
 	MapURL     string                `json:"map_url,omitempty"`
 	HasThumb   bool                  `json:"has_thumb"`
+	Pinned     bool                  `json:"pinned,omitempty"`
 	Reason     string                `json:"reason"`
 	Camera     string                `json:"camera"`
 	TotalBytes int64                 `json:"total_bytes"`
 	Segments   []storage.CameraGroup `json:"segments"`
+}
+
+func validateViewerEventKey(raw string) (string, error) {
+	clean := strings.Trim(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"), "/")
+	parts := strings.Split(clean, "/")
+	if len(parts) != 2 {
+		return "", os.ErrInvalid
+	}
+	folder, name := parts[0], parts[1]
+	if folder != "SentryClips" && folder != "SavedClips" {
+		return "", os.ErrInvalid
+	}
+	if name == "" || name == "." || name == ".." || strings.Contains(name, "..") {
+		return "", os.ErrInvalid
+	}
+	return folder + "/" + name, nil
 }
 
 func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
@@ -652,6 +703,7 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 	if sm == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"available": false,
+			"read_only": s.readOnlyViewer,
 			"reason":    "No active snapshot mounted yet. Click Refresh Live Snapshot (requires XFS /data partition) or run in mock mode.",
 			"events":    []viewerEventDTO{},
 		})
@@ -661,6 +713,7 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 	if root == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"available": false,
+			"read_only": s.readOnlyViewer,
 			"reason":    "No active snapshot mounted yet. Click Refresh Live Snapshot (requires XFS /data partition) or run in mock mode.",
 			"events":    []viewerEventDTO{},
 		})
@@ -678,6 +731,9 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 	// Newest first for the video viewer
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
+		if s.ledger != nil && s.ledger.IsPendingDelete(ev.Key) {
+			continue
+		}
 		segs, _ := storage.ListEventCameraGroups(ev.AbsPath)
 		if len(segs) == 0 {
 			continue
@@ -692,6 +748,7 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 			EstLon:     ev.EstLon,
 			MapURL:     buildGoogleMapsURL(ev.EstLat, ev.EstLon),
 			HasThumb:   ev.ThumbPath != "",
+			Pinned:     s.ledger != nil && s.ledger.IsPinned(ev.Key),
 			Reason:     storage.ReasonLabel(ev.Reason),
 			Camera:     storage.CameraLabel(ev.Camera),
 			TotalBytes: ev.TotalBytes,
@@ -700,7 +757,97 @@ func (s *Server) handleViewerEvents(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"available": true,
+		"read_only": s.readOnlyViewer,
 		"events":    out,
+	})
+}
+
+func (s *Server) handleViewerPin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Key    string `json:"key"`
+		Pinned bool   `json:"pinned"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	cleanKey, err := validateViewerEventKey(body.Key)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid event key (must be SentryClips/<event> or SavedClips/<event>)")
+		return
+	}
+	if err := s.ledger.SetPinned(cleanKey, body.Pinned); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	action := "Unpinned"
+	if body.Pinned {
+		action = "Pinned (protected from retention pruning)"
+	}
+	s.logger.Info("viewer", "%s clip %s", action, cleanKey)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key":    cleanKey,
+		"pinned": body.Pinned,
+	})
+}
+
+func (s *Server) handleViewerDeleteEvent(w http.ResponseWriter, r *http.Request) {
+	if s.readOnlyViewer {
+		writeError(w, http.StatusBadRequest, "Dashcam Viewer is mounted read-only (-teslacam) — delete is disabled to protect your drive")
+		return
+	}
+	rawKey := strings.TrimSpace(r.URL.Query().Get("key"))
+	if rawKey == "" && r.Body != nil {
+		var body struct {
+			Key string `json:"key"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		rawKey = strings.TrimSpace(body.Key)
+	}
+	cleanKey, err := validateViewerEventKey(rawKey)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid event key (must be SentryClips/<event> or SavedClips/<event>)")
+		return
+	}
+
+	cfg := s.store.Get()
+	if cfg.Device.MockMode {
+		base := filepath.Join(cfg.Storage.MockMediaDir, "TeslaCam")
+		target := filepath.Join(base, filepath.FromSlash(cleanKey))
+		relCheck, relErr := filepath.Rel(base, target)
+		if relErr != nil || relCheck == "." || strings.HasPrefix(relCheck, "..") {
+			writeError(w, http.StatusForbidden, "forbidden event path")
+			return
+		}
+		st, statErr := os.Stat(target)
+		if statErr != nil || !st.IsDir() {
+			writeError(w, http.StatusNotFound, "clip event not found")
+			return
+		}
+		if err := os.RemoveAll(target); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_ = s.ledger.SetPinned(cleanKey, false)
+		_ = s.ledger.CompletePendingDelete(cleanKey)
+		s.logger.Info("viewer", "Deleted clip %s from mock TeslaCam storage", cleanKey)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"deleted": cleanKey,
+			"mode":    "immediate",
+			"message": "Clip permanently deleted.",
+		})
+		return
+	}
+
+	if err := s.ledger.MarkPendingDelete(cleanKey, true); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.logger.Info("viewer", "Queued clip %s for deletion on next sync cycle", cleanKey)
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"deleted": cleanKey,
+		"mode":    "queued_for_sync",
+		"message": "Clip hidden now and queued for deletion on the next TeslaCam sync.",
 	})
 }
 

@@ -10,9 +10,9 @@
 [![Hardware](https://img.shields.io/badge/Hardware-Pi%20Zero%202%20W-C51A4A?style=flat-square&logo=raspberrypi&logoColor=white)](docs/setup-guide.md)
 [![License: MIT](https://img.shields.io/github/license/joseal2021/SentryVault?style=flat-square&color=22c55e)](LICENSE)
 
-**Turn a $15 Raspberry Pi Zero 2 W and a high-endurance microSD card into an automatic TeslaCam cloud backup drive, 4-camera clip viewer, and in-car Music & Audiobook sync hub.**
+**Turn a $15 Raspberry Pi Zero 2 W and a high-endurance microSD card into an automatic TeslaCam cloud backup drive, 6-camera dashcam & map viewer, Home Assistant MQTT hub, and in-car Music & Audiobook sync appliance.**
 
-*Single zero-CGO Go binary · ~15–25 MB RAM · Zero external database · Built-in Light & Dark Web Dashboard*
+*Single zero-CGO Go binary · ~15–25 MB RAM · Zero external dependencies · Mobile-First Light & Dark Web Dashboard*
 
 [Quick Install](#-quick-install-raspberry-pi-zero-2-w) · [Screenshots](#-dashboard-preview) · [Features](#-key-features) · [Architecture](#-how-it-works) · [Setup Guide](docs/setup-guide.md) · [Local Mock Mode](#-local-development--mock-mode)
 
@@ -54,23 +54,25 @@ Manually pulling your Tesla's USB drive to copy Sentry Mode clips or load new so
 <tr>
 <td width="50%" valign="top">
 
-### Dashcam & Cloud Backup
+### Dashcam, Backup & Smart Home
 - **Dual-LUN USB Mass Storage (`dwc2` ConfigFS):** Exposes `TESLACAM` (Read-Write) on LUN 0 and `TESLAMEDIA` (Read-Only to Tesla) on LUN 1 simultaneously.
 - **Zero-Downtime XFS Reflink Snapshots:** Takes instant copy-on-write snapshots on XFS `/data` partitions so your Tesla keeps recording while backups upload.
-- **Corruption, USB Cable & SD Card Health Monitor:** Monitors Linux `file-storage` write-idle state, Pi `get_throttled` under-voltage & thermal flags (catches weak Tesla USB cables), `fsck` repair counters, lifetime backup stats, atomic state persistence, and Read-Only RootFS (`ro-rootfs.sh`).
+- **Pin ("Keep Forever"), Delete & Storage Breakdown:** Pin important clips so retention pruning never touches them, safely delete unwanted clips from the viewer, and inspect exact SD usage across Sentry, Saved, Recent, Music, and Audiobooks with one-tap uploaded clip pruning.
+- **Sync Schedule / Quiet Hours:** Restrict automatic cloud backups (and optionally background music/audiobook downloads) to an overnight window (e.g. `22:00`–`06:00`) while **Sync Now** always runs immediately.
+- **Home Assistant MQTT Auto-Discovery:** Built-in zero-dependency MQTT 3.1.1 client (TCP/TLS + LWT) auto-registers 13 Home Assistant entities (`Sync Phase`, `CPU/RAM/SD/TeslaCam`, `Last Sentry Event`, `USB Attached`, `Home Wi-Fi`, `Power Warning`, `Sync Now` button, and `Auto-Sync` switch).
+- **Corruption, USB Cable & SD Card Health Monitor:** Monitors Linux `file-storage` write-idle state, Pi `get_throttled` under-voltage & thermal flags (catches weak Tesla USB cables), `fsck` repair counters, atomic state persistence, and Read-Only RootFS (`ro-rootfs.sh`).
 - **Multi-Destination `rclone` Engine:** Back up to **SMB/NAS**, **SFTP**, **Google Drive**, **S3 / R2 / B2 / MinIO**, or any **custom `rclone` backend** simultaneously with per-destination folder filters (`SentryClips`, `SavedClips`, `RecentClips`).
-- **Smart Auto-Pruning:** Reclaims space by age or capacity threshold while refusing to delete any clip that hasn't been verified uploaded.
 
 </td>
 <td width="50%" valign="top">
 
-### Media Studios, Viewer & Appliance UX
-- **4-Camera Viewer, Thumbnails, Maps & 1-Click Share Clip:** Browse events with Tesla's `thumb.png` previews and GPS Google Maps links, stream synchronized 4-angle video (pure-Go MP4 `ctts` patching), and export an instant **4-Cam Share ZIP** or **`ffmpeg` 2×2 composite MP4**.
-- **YouTube Music & Audiobookshelf Auto-Grab Studios:** Search songs or subscribe to YouTube playlists with clean `Artist`/`Title` ID3v2.3 tags + 600×600 cover art, and browse/sync Audiobookshelf books into `Author/Series/Book` folders with embedded covers.
-- **Tesla Lock Chime, Boombox & LightShow Studio:** Drop any audio file to auto-trim & convert into a Tesla-compliant `< 1 MB` **`LockChime.wav`** with in-browser preview, validate `.fseq` + audio LightShow pairs, and manage up to 5 Boombox clips.
-- **More Media Sources:** Direct drag-and-drop uploads, Cloud/NAS mirror, Navidrome/Subsonic playlists, and Podcast RSS feeds.
-- **First-Boot Wi-Fi Captive Portal & Security:** Broadcasts `SentryVault-Setup` on first boot (with rollback on bad credentials and `brcmfmac` Wi-Fi watchdog), optional **Dashboard Password / PIN** lock (PBKDF2-HMAC-SHA256 + `HttpOnly` sessions), and 1-click **Sanitized Diagnostic ZIP** export.
-- **SHA-256 Verified 1-Click OTA & `yt-dlp` Updates:** Updates both SentryVault and `/data/bin/yt-dlp` atomically from GitHub Releases with SHA-256 verification right inside **Settings → Diagnostics & Logs** (persists even under Read-Only RootFS).
+### Media Studios, Viewer, Map & Appliance UX
+- **Mobile-First 4-Cam & HW4 6-Cam Viewer + Full-Event Stitching:** Date-grouped clip browser with Tesla's `thumb.png` previews, synchronized multi-camera playback (pure-Go MP4 `ctts` patching), and 1-click export as a **single angle MP4**, **Full-Event Stitched MP4** (instant `ffmpeg` stream-copy), **2×2 / 6-Cam Grid MP4**, or **ZIP bundle**.
+- **Interactive Dark Vector All-Events Map & Hotspots:** Plots every GPS-tagged Sentry & Saved clip on a GPU-accelerated Tesla-style dark OpenStreetMap vector map (MapLibre GL + OpenFreeMap, zero building clutter) with **Date Range Filtering** (`Today`, `7d`, `30d`, `All`) and clickable **Top Sentry Hotspots**.
+- **YouTube Music & Audiobookshelf Auto-Grab Studios:** Search studio-only music or subscribe to YouTube playlists with clean `Artist`/`Title` ID3v2.3 tags + 600×600 cover art + in-browser audio preview, and browse/sync Audiobookshelf books into `Series` / `Author` folders with Tesla-safe M4A transcoding and embedded covers.
+- **Tesla Lock Chime, Boombox & LightShow Studio:** Drop any audio file to auto-trim & convert into a Tesla-compliant `< 1 MB` **`LockChime.wav`**, validate `.fseq` + audio LightShow pairs, and manage up to 5 Boombox clips — all with live upload progress bars (`%`, `MB/s`, ETA, Cancel).
+- **First-Boot Wi-Fi Captive Portal, Security & Backup/Restore:** Broadcasts `SentryVault-Setup` on first boot (with rollback + `brcmfmac` watchdog), optional **Dashboard Password / PIN** lock (PBKDF2-HMAC-SHA256 + rate-limiting + CSRF protection), 1-click **Config Backup & Restore**, and **Sanitized Diagnostic ZIP** export.
+- **SHA-256 Verified 1-Click OTA & `yt-dlp` Updates:** Updates both SentryVault and `/data/bin/yt-dlp` atomically from GitHub Releases with fail-closed SHA-256 verification right inside **Settings → Diagnostics & Logs** (persists even under Read-Only RootFS).
 
 </td>
 </tr>
@@ -118,7 +120,7 @@ flowchart LR
 | :--- | :--- |
 | **Dashcam Backup Destinations** | Home NAS (SMB/CIFS), Linux Server (SFTP), Google Drive, AWS S3, Cloudflare R2, Backblaze B2, MinIO, any custom `rclone` backend (70+ providers) |
 | **Media & Audio Sources** | YouTube Music Search & Playlists (`yt-dlp`), Audiobookshelf, Navidrome / Jellyfin / Subsonic, Podcast RSS Feeds, Cloud/NAS Folder Mirror, Direct Browser Drag-and-Drop |
-| **Push Notifications** | Discord (with `thumb.png` snapshot & `event.json` location/camera metadata), Telegram, ntfy, Generic JSON Webhooks |
+| **Push Notifications & Smart Home** | Discord (with `thumb.png` snapshot & `event.json` location/camera metadata), Telegram, ntfy, Generic JSON Webhooks, **Home Assistant MQTT Auto-Discovery** (13 live entities + remote commands) |
 
 ---
 
@@ -127,7 +129,7 @@ flowchart LR
 > [!IMPORTANT]
 > When plugging the Pi Zero 2 W into your Tesla, use a **short micro-USB DATA cable** connected to the Pi's inner **`USB`** port — **not** `PWR IN`.
 
-1. Flash **Raspberry Pi OS Lite (64-bit)** to a high-endurance microSD card using **Raspberry Pi Imager** (enable SSH and set hostname `sentryvault`).
+1. Flash **Raspberry Pi OS Lite (64-bit)** (Bookworm or Trixie) to a high-endurance microSD card using **Raspberry Pi Imager** (enable SSH, enter your home Wi-Fi, and set hostname `sentryvault`).
 2. SSH into your Pi (`ssh pi@sentryvault.local`) and run the one-command installer:
 
 ```bash
@@ -189,6 +191,7 @@ internal/
   config/              Atomic config store & credential redaction
   gadget/              Linux ConfigFS Dual-LUN USB Mass Storage controller
   media/               YouTube Studio, Audiobookshelf Studio, ID3/cover tagger, MP4 ctts patcher
+  mqtt/                Pure-Go MQTT 3.1.1 client & Home Assistant auto-discovery bridge
   notify/              Discord, Telegram, ntfy & Webhook notifications
   state/               Crash-safe upload ledger & sync history
   storage/             Loopback MBR mounting, write-idle monitor, XFS reflink snapshots

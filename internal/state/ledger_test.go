@@ -111,3 +111,58 @@ func TestLedgerBatchUpsertDeepCopyAndPruning(t *testing.T) {
 		t.Fatalf("expected ancient pruned event evicted, got %+v", remaining)
 	}
 }
+
+func TestLedgerPinAndPendingDelete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.json")
+	ledger, err := NewLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := "SentryClips/2026-12-30_14-00-00"
+	if err := ledger.UpsertEvent(EventRecord{Key: key, FolderType: "SentryClips", TotalBytes: 500}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.SetPinned(key, true); err != nil {
+		t.Fatal(err)
+	}
+	if !ledger.IsPinned(key) {
+		t.Fatalf("expected %s pinned", key)
+	}
+
+	// Re-upserting event metadata must preserve Pinned state
+	if err := ledger.UpsertEvent(EventRecord{Key: key, FolderType: "SentryClips", TotalBytes: 750}); err != nil {
+		t.Fatal(err)
+	}
+	if !ledger.IsPinned(key) {
+		t.Fatalf("expected Pinned preserved across UpsertEvent")
+	}
+
+	// Reload from disk and verify Pinned persists
+	reloaded, err := NewLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.IsPinned(key) {
+		t.Fatalf("expected Pinned persisted across reload")
+	}
+
+	// MarkPendingDelete clears Pinned and lists in PendingDeleteKeys
+	if err := reloaded.MarkPendingDelete(key, true); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.IsPinned(key) || !reloaded.IsPendingDelete(key) {
+		t.Fatalf("expected pending delete true and pinned false")
+	}
+	keys := reloaded.PendingDeleteKeys()
+	if len(keys) != 1 || keys[0] != key {
+		t.Fatalf("expected pending delete key %s, got %+v", key, keys)
+	}
+
+	if err := reloaded.CompletePendingDelete(key); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.IsPendingDelete(key) || len(reloaded.PendingDeleteKeys()) != 0 {
+		t.Fatalf("expected pending delete cleared after CompletePendingDelete")
+	}
+}

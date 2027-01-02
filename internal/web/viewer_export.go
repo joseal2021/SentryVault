@@ -134,10 +134,16 @@ func (s *Server) handleViewerExport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.exportSingleAngle(w, r, filepath.Join(eventDir, fname), fname)
+	case "stitch":
+		angle := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("angle")))
+		if angle == "" {
+			angle = "front"
+		}
+		s.exportStitchedAngle(w, r, eventDir, eventName, groups, angle)
 	case "grid":
 		s.exportGridMP4(w, r, eventDir, chosen)
 	default:
-		writeError(w, http.StatusBadRequest, "unsupported export mode (use zip, grid, or angle)")
+		writeError(w, http.StatusBadRequest, "unsupported export mode (use zip, grid, angle, or stitch)")
 	}
 }
 
@@ -328,6 +334,117 @@ func (s *Server) exportGridMP4(w http.ResponseWriter, r *http.Request, eventDir 
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dlName))
 	http.ServeContent(w, r, dlName, info.ModTime(), f)
+}
+
+// exportStitchedAngle concatenates every consecutive 1-minute segment of a single camera angle
+// into one seamless full-event MP4 using ffmpeg stream-copy (zero re-encoding CPU overhead).
+func (s *Server) exportStitchedAngle(w http.ResponseWriter, r *http.Request, eventDir, eventName string, groups []storage.CameraGroup, angle string) {
+	switch angle {
+	case "front", "back", "left_repeater", "right_repeater", "left_pillar", "right_pillar":
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported camera angle")
+		return
+	}
+
+	var files []string
+	for _, g := range groups {
+		if fname := g.Angles[angle]; fname != "" {
+			files = append(files, filepath.Join(eventDir, fname))
+		}
+	}
+	if len(files) == 0 {
+		writeError(w, http.StatusNotFound, "camera angle not available in this event")
+		return
+	}
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if len(files) == 1 {
+		dlName := fmt.Sprintf("sentryvault-%s-%s-full.mp4", sanitizeExportToken(eventName), sanitizeExportToken(angle))
+		s.exportSingleAngle(w, r, files[0], dlName)
+		return
+	}
+
+	cfg := s.store.Get()
+	ffmpegBin := strings.TrimSpace(cfg.Media.FFmpegBinary)
+	if ffmpegBin == "" {
+		ffmpegBin = "ffmpeg"
+	}
+	if _, err := exec.LookPath(ffmpegBin); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "ffmpeg is not installed — download individual segments instead")
+		return
+	}
+
+	select {
+	case s.exportSem <- struct{}{}:
+		defer func() { <-s.exportSem }()
+	default:
+		writeError(w, http.StatusTooManyRequests, "another video export is already running — please wait a moment and retry")
+		return
+	}
+
+	tmpDir, err := os.MkdirTemp(s.tempDir(), "sentryvault-stitch-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+
+	var listBuf strings.Builder
+	for _, fp := range files {
+		slashed := filepath.ToSlash(fp)
+		escaped := strings.ReplaceAll(slashed, "'", `'\''`)
+		listBuf.WriteString("file '")
+		listBuf.WriteString(escaped)
+		listBuf.WriteString("'\n")
+	}
+	listPath := filepath.Join(tmpDir, "concat.txt")
+	if err := os.WriteFile(listPath, []byte(listBuf.String()), 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	outPath := filepath.Join(tmpDir, "stitched.mp4")
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	args := []string{
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-f", "concat", "-safe", "0", "-i", listPath,
+		"-c", "copy", "-an", "-movflags", "+faststart",
+		outPath,
+	}
+	if out, err := exec.CommandContext(ctx, ffmpegBin, args...).CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeError(w, http.StatusBadGateway, "full-event stitch failed: "+msg)
+		return
+	}
+
+	f, err := os.Open(outPath)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	patched, err := media.NewCTTSPatchingReader(f)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	dlName := fmt.Sprintf("sentryvault-%s-%s-full.mp4", sanitizeExportToken(eventName), sanitizeExportToken(angle))
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", dlName))
+	http.ServeContent(w, r, dlName, info.ModTime(), patched)
 }
 
 func sanitizeExportToken(s string) string {

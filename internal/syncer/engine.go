@@ -3,6 +3,8 @@ package syncer
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +33,21 @@ const (
 	PhasePruning      Phase = "PRUNING"
 	PhaseReattaching  Phase = "REATTACHING"
 	PhasePaused       Phase = "PAUSED"
+	PhaseQuietHours   Phase = "QUIET_HOURS"
 	PhaseError        Phase = "ERROR"
 )
 
 type StatusSnapshot struct {
-	DeviceName       string             `json:"device_name"`
-	MockMode         bool               `json:"mock_mode"`
-	Phase            Phase              `json:"phase"`
-	Paused           bool               `json:"paused"`
-	GadgetAttached   bool               `json:"gadget_attached"`
+	DeviceName         string             `json:"device_name"`
+	MockMode           bool               `json:"mock_mode"`
+	Phase              Phase              `json:"phase"`
+	Paused             bool               `json:"paused"`
+	InQuietHours       bool               `json:"in_quiet_hours,omitempty"`
+	QuietWindowLabel   string             `json:"quiet_window_label,omitempty"`
+	PendingDeleteCount int                `json:"pending_delete_count,omitempty"`
+	MQTTConnected      bool               `json:"mqtt_connected,omitempty"`
+	MQTTLastError      string             `json:"mqtt_last_error,omitempty"`
+	GadgetAttached     bool               `json:"gadget_attached"`
 	ImageMounted     bool               `json:"image_mounted"`
 	MediaEnabled     bool               `json:"media_enabled"`
 	MediaMounted     bool               `json:"media_mounted"`
@@ -91,6 +99,14 @@ type Engine struct {
 	telemetryMu     sync.Mutex
 	cachedTelemetry system.Telemetry
 	telemetryAt     time.Time
+
+	mqttStatusFn func() (bool, string)
+}
+
+func (e *Engine) SetMQTTStatusFunc(fn func() (bool, string)) {
+	e.mu.Lock()
+	e.mqttStatusFn = fn
+	e.mu.Unlock()
 }
 
 func NewEngine(
@@ -288,6 +304,12 @@ func (e *Engine) pollOnce(ctx context.Context, cfg config.Config) {
 		return
 	}
 
+	// Respect configured Sync Schedule / Quiet Hours for automatic syncs (manual Sync Now still runs anytime)
+	if cfg.Sync.ScheduleEnabled && !cfg.Sync.InSyncWindow(time.Now()) {
+		e.setPhase(PhaseQuietHours)
+		return
+	}
+
 	// Wait settle delay after connecting to home Wi-Fi
 	settle := time.Duration(cfg.WiFi.SettleDelaySec) * time.Second
 	if time.Since(homeSince) < settle {
@@ -302,8 +324,8 @@ func (e *Engine) pollOnce(ctx context.Context, cfg config.Config) {
 		return
 	}
 
-	// Skip auto-sync if neither destinations nor media sync work is configured
-	if len(enabledDestinations(cfg)) == 0 && !e.hasPendingMediaWork(cfg) {
+	// Skip auto-sync if neither destinations, media work, nor queued clip deletions are pending
+	if len(enabledDestinations(cfg)) == 0 && !e.hasPendingMediaWork(cfg) && len(e.ledger.PendingDeleteKeys()) == 0 {
 		e.setPhase(PhaseRecording)
 		return
 	}
@@ -412,6 +434,7 @@ func (e *Engine) Snapshot() StatusSnapshot {
 	lastErr := e.lastError
 	mediaMounter := e.mediaMounter
 	snapshots := e.snapshots
+	mqttStatusFn := e.mqttStatusFn
 	var prog *uploader.Progress
 	if e.activeProgress != nil {
 		cp := *e.activeProgress
@@ -432,13 +455,24 @@ func (e *Engine) Snapshot() StatusSnapshot {
 	}
 	mediaMounted := mediaMounter != nil && mediaMounter.IsMounted()
 	snapMode := snapshots != nil && snapshots.ViewerRoot() != ""
+	inQuiet := cfg.Sync.ScheduleEnabled && !cfg.Sync.InSyncWindow(time.Now())
+	var mqttConn bool
+	var mqttErr string
+	if mqttStatusFn != nil {
+		mqttConn, mqttErr = mqttStatusFn()
+	}
 
 	return StatusSnapshot{
-		DeviceName:       cfg.Device.Name,
-		MockMode:         cfg.Device.MockMode,
-		Phase:            phase,
-		Paused:           paused,
-		GadgetAttached:   e.gadget.IsAttached(),
+		DeviceName:         cfg.Device.Name,
+		MockMode:           cfg.Device.MockMode,
+		Phase:              phase,
+		Paused:             paused,
+		InQuietHours:       inQuiet,
+		QuietWindowLabel:   cfg.Sync.WindowLabel(),
+		PendingDeleteCount: len(e.ledger.PendingDeleteKeys()),
+		MQTTConnected:      mqttConn,
+		MQTTLastError:      mqttErr,
+		GadgetAttached:     e.gadget.IsAttached(),
 		ImageMounted:     e.mounter.IsMounted(),
 		MediaEnabled:     cfg.Media.Enabled,
 		MediaMounted:     mediaMounted,
@@ -465,8 +499,9 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 	cfg := e.store.Get()
 	dests := enabledDestinations(cfg)
 	hasMedia := e.hasPendingMediaWork(cfg)
-	if len(dests) == 0 && !hasMedia {
-		e.logger.Warn("sync", "Skipping %s sync: no enabled backup destinations or media sources configured", trigger)
+	pendingDeletes := e.ledger.PendingDeleteKeys()
+	if len(dests) == 0 && !hasMedia && len(pendingDeletes) == 0 {
+		e.logger.Warn("sync", "Skipping %s sync: no enabled backup destinations, media sources, or pending deletes", trigger)
 		return
 	}
 
@@ -571,12 +606,12 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 		}
 	}
 
-	// Determine whether we need a brief exclusive detach for pruning/fstrim, fallback upload, or media sync.
+	// Determine whether we need a brief exclusive detach for pruning/fstrim, queued deletes, fallback upload, or media sync.
 	needsDetach := !useZeroDowntime && len(dests) > 0
 	if useZeroDowntime && cfg.Retention.Enabled && (run.EventsSynced > 0 || e.imageUsage.UsedPercent > float64(cfg.Retention.MaxUsagePercent)) {
 		needsDetach = true
 	}
-	if hasMedia {
+	if hasMedia || len(pendingDeletes) > 0 {
 		needsDetach = true
 	}
 
@@ -591,8 +626,8 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 		}
 	}
 
-	// 2. TeslaCam exclusive mount (fallback upload if not zero-downtime + junk cleanup + pruning + fstrim)
-	if len(dests) > 0 && needsDetach {
+	// 2. TeslaCam exclusive mount (fallback upload if not zero-downtime + junk cleanup + user deletes + pruning + fstrim)
+	if (len(dests) > 0 || len(pendingDeletes) > 0) && needsDetach {
 		e.setPhase(PhaseMounting)
 		mountDir, err := e.mounter.Mount(ctx)
 		if err != nil {
@@ -603,7 +638,17 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 				_ = e.ledger.RecordFSCKCleanup(cleaned)
 			}
 
-			if !useZeroDowntime {
+			// Execute any user-requested clip deletions queued while Tesla owned the drive
+			if len(pendingDeletes) > 0 {
+				deletedCnt, freedBytes := e.applyPendingDeletes(mountDir, pendingDeletes)
+				if deletedCnt > 0 {
+					run.EventsPruned += deletedCnt
+					run.BytesPruned += freedBytes
+					e.logger.Info("storage", "Deleted %d user-removed clip(s) (%.1f MB) from TeslaCam image", deletedCnt, float64(freedBytes)/(1024*1024))
+				}
+			}
+
+			if len(dests) > 0 && !useZeroDowntime {
 				if usage, err := e.mounter.DiskUsage(mountDir); err == nil {
 					e.mu.Lock()
 					e.imageUsage = usage
@@ -615,20 +660,22 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 			}
 
 			// Prune old / space-exceeding uploaded clips while mounted read-write
-			e.setPhase(PhasePruning)
-			folders := collectRequestedFolders(cfg, dests)
-			if events, err := storage.ScanTeslaCam(mountDir, folders); err == nil {
-				usage, _ := e.mounter.DiskUsage(mountDir)
-				primaryIDs := primaryDestinationIDs(dests)
-				pruneRes, pruneErr := PruneEvents(time.Now().UTC(), cfg.Retention, primaryIDs, events, usage, e.ledger)
-				if pruneErr != nil {
-					e.logger.Error("prune", "Pruning error: %v", pruneErr)
-					syncErrors = append(syncErrors, "prune: "+pruneErr.Error())
-				} else if pruneRes.EventsPruned > 0 {
-					run.EventsPruned = pruneRes.EventsPruned
-					run.BytesPruned = pruneRes.BytesPruned
-					e.logger.Info("prune", "Pruned %d uploaded event(s), reclaimed %.1f MB",
-						pruneRes.EventsPruned, float64(pruneRes.BytesPruned)/(1024*1024))
+			if len(dests) > 0 {
+				e.setPhase(PhasePruning)
+				folders := collectRequestedFolders(cfg, dests)
+				if events, err := storage.ScanTeslaCam(mountDir, folders); err == nil {
+					usage, _ := e.mounter.DiskUsage(mountDir)
+					primaryIDs := primaryDestinationIDs(dests)
+					pruneRes, pruneErr := PruneEvents(time.Now().UTC(), cfg.Retention, primaryIDs, events, usage, e.ledger)
+					if pruneErr != nil {
+						e.logger.Error("prune", "Pruning error: %v", pruneErr)
+						syncErrors = append(syncErrors, "prune: "+pruneErr.Error())
+					} else if pruneRes.EventsPruned > 0 {
+						run.EventsPruned += pruneRes.EventsPruned
+						run.BytesPruned += pruneRes.BytesPruned
+						e.logger.Info("prune", "Pruned %d uploaded event(s), reclaimed %.1f MB",
+							pruneRes.EventsPruned, float64(pruneRes.BytesPruned)/(1024*1024))
+					}
 				}
 			}
 
@@ -720,6 +767,109 @@ func (e *Engine) RunSyncCycle(ctx context.Context, trigger string) {
 	} else {
 		e.logger.Info("sync", "Sync complete: everything already up to date")
 	}
+}
+
+// RunPruneNow executes an immediate safe cleanup pass on TeslaCam: deletes queued PendingDelete clips
+// and all non-pinned Sentry/Saved clips that are already verified uploaded, then trims sparse blocks.
+func (e *Engine) RunPruneNow(ctx context.Context) (PruneResult, error) {
+	e.syncMu.Lock()
+	defer e.syncMu.Unlock()
+
+	cfg := e.store.Get()
+	dests := enabledDestinations(cfg)
+	primaryIDs := primaryDestinationIDs(dests)
+	pendingDeletes := e.ledger.PendingDeleteKeys()
+
+	e.setPhase(PhasePruning)
+	system.SetStatusLED(system.LEDSyncing)
+
+	defer func() {
+		reattachCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		camMounted := e.mounter.IsMounted()
+		if camMounted {
+			if err := e.mounter.Unmount(reattachCtx); err != nil {
+				e.logger.Error("storage", "Prune unmount failed (refusing USB re-attach): %v", err)
+				e.setError(err)
+			} else {
+				camMounted = e.mounter.IsMounted()
+			}
+		}
+		if !camMounted && !e.gadget.IsAttached() {
+			if err := e.gadget.Attach(reattachCtx); err != nil {
+				e.logger.Error("gadget", "Failed to re-attach USB gadget after prune: %v", err)
+				e.setError(err)
+			}
+		}
+		e.mu.Lock()
+		if e.paused {
+			e.phase = PhasePaused
+		} else {
+			e.phase = PhaseRecording
+		}
+		e.mu.Unlock()
+		system.SetStatusLED(system.LEDRecording)
+	}()
+
+	if !cfg.Device.MockMode {
+		storage.WaitForGadgetIdle(ctx, 25*time.Second)
+		e.setPhase(PhaseDetaching)
+		if err := e.gadget.Detach(ctx); err != nil {
+			return PruneResult{}, fmt.Errorf("detach USB gadget: %w", err)
+		}
+	}
+
+	e.setPhase(PhaseMounting)
+	mountDir, err := e.mounter.Mount(ctx)
+	if err != nil {
+		return PruneResult{}, fmt.Errorf("mount TeslaCam image: %w", err)
+	}
+
+	var totalRes PruneResult
+	e.setPhase(PhasePruning)
+
+	if len(pendingDeletes) > 0 {
+		delCnt, freedBytes := e.applyPendingDeletes(mountDir, pendingDeletes)
+		totalRes.EventsPruned += delCnt
+		totalRes.BytesPruned += freedBytes
+	}
+
+	events, err := storage.ScanTeslaCam(mountDir, []string{"SentryClips", "SavedClips"})
+	if err != nil {
+		return totalRes, fmt.Errorf("scan TeslaCam: %w", err)
+	}
+	pruneRes, pruneErr := PruneAllUploaded(events, primaryIDs, e.ledger)
+	totalRes.EventsPruned += pruneRes.EventsPruned
+	totalRes.BytesPruned += pruneRes.BytesPruned
+
+	if trimmer, ok := e.mounter.(storage.Trimmer); ok {
+		_ = trimmer.Trim(ctx)
+	}
+	if postUsage, uErr := e.mounter.DiskUsage(mountDir); uErr == nil {
+		e.mu.Lock()
+		e.imageUsage = postUsage
+		e.mu.Unlock()
+	}
+
+	if err := e.mounter.Unmount(ctx); err != nil {
+		return totalRes, fmt.Errorf("unmount TeslaCam image: %w", err)
+	}
+
+	if totalRes.EventsPruned > 0 {
+		now := time.Now().UTC()
+		_ = e.ledger.RecordSyncRun(state.SyncRun{
+			ID:           fmt.Sprintf("prune-%d", now.Unix()),
+			StartedAt:    now,
+			FinishedAt:   now,
+			Trigger:      "prune",
+			Status:       "success",
+			EventsPruned: totalRes.EventsPruned,
+			BytesPruned:  totalRes.BytesPruned,
+		})
+		e.logger.Info("prune", "Manual cleanup removed %d uploaded clip(s), freed %.1f MB",
+			totalRes.EventsPruned, float64(totalRes.BytesPruned)/(1024*1024))
+	}
+	return totalRes, pruneErr
 }
 
 func (e *Engine) uploadFromMount(ctx context.Context, cfg config.Config, dests []config.Destination, mountDir string, run *state.SyncRun) []string {
@@ -842,6 +992,45 @@ func (e *Engine) clearError() {
 	e.mu.Lock()
 	e.lastError = ""
 	e.mu.Unlock()
+}
+
+func (e *Engine) applyPendingDeletes(mountDir string, keys []string) (int, int64) {
+	base := filepath.Join(mountDir, "TeslaCam")
+	deleted := 0
+	var freed int64
+	for _, rawKey := range keys {
+		clean := filepath.Clean(filepath.FromSlash(strings.TrimSpace(rawKey)))
+		if clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
+			_ = e.ledger.CompletePendingDelete(rawKey)
+			continue
+		}
+		parts := strings.Split(filepath.ToSlash(clean), "/")
+		if len(parts) != 2 || (parts[0] != "SentryClips" && parts[0] != "SavedClips") || parts[1] == "" || parts[1] == "." || parts[1] == ".." {
+			_ = e.ledger.CompletePendingDelete(rawKey)
+			continue
+		}
+		target := filepath.Join(base, clean)
+		relCheck, err := filepath.Rel(base, target)
+		if err != nil || relCheck == "." || strings.HasPrefix(relCheck, "..") {
+			_ = e.ledger.CompletePendingDelete(rawKey)
+			continue
+		}
+		var dirSize int64
+		_ = filepath.Walk(target, func(_ string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() {
+				dirSize += info.Size()
+			}
+			return nil
+		})
+		if err := os.RemoveAll(target); err == nil {
+			deleted++
+			freed += dirSize
+			_ = e.ledger.CompletePendingDelete(rawKey)
+		} else {
+			e.logger.Warn("storage", "Failed to delete queued clip %s: %v", rawKey, err)
+		}
+	}
+	return deleted, freed
 }
 
 func enabledDestinations(cfg config.Config) []config.Destination {

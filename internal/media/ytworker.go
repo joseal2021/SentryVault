@@ -75,9 +75,13 @@ func (g *YTAutoGrabber) Start(ctx context.Context) {
 	go func() {
 		watchTicker := time.NewTicker(15 * time.Minute)
 		defer watchTicker.Stop()
+		schedTicker := time.NewTicker(60 * time.Second)
+		defer schedTicker.Stop()
 
 		for {
-			if !g.IsPaused() {
+			cfg := g.store.Get()
+			inWindow := !cfg.Sync.ScheduleEnabled || !cfg.Sync.ScheduleApplyMedia || cfg.Sync.InSyncWindow(time.Now())
+			if !g.IsPaused() && inWindow {
 				g.processAllQueued(ctx)
 			}
 
@@ -85,8 +89,10 @@ func (g *YTAutoGrabber) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-g.wakeCh:
+			case <-schedTicker.C:
 			case <-watchTicker.C:
-				if !g.IsPaused() {
+				c := g.store.Get()
+				if !g.IsPaused() && (!c.Sync.ScheduleEnabled || !c.Sync.ScheduleApplyMedia || c.Sync.InSyncWindow(time.Now())) {
 					g.CheckWatchedPlaylists(ctx)
 				}
 			}

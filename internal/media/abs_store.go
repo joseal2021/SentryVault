@@ -487,6 +487,63 @@ func (s *ABSStore) MarkAllReadyAsSynced() {
 	}
 }
 
+// ImportState restores Audiobookshelf connection & queued books from a backup bundle.
+// Books whose audio folders are not yet on disk are reset to queued so a fresh Pi downloads them automatically.
+func (s *ABSStore) ImportState(conn *ABSConnection, books []ABSQueuedBook, stagingDir string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if conn != nil {
+		next := *conn
+		next.ServerURL = strings.TrimRight(strings.TrimSpace(next.ServerURL), "/")
+		prevURL := strings.TrimRight(strings.TrimSpace(s.data.Connection.ServerURL), "/")
+		if next.APIKey == config.RedactedSecret {
+			if strings.EqualFold(next.ServerURL, prevURL) {
+				next.APIKey = s.data.Connection.APIKey
+			} else {
+				next.APIKey = ""
+			}
+		}
+		s.data.Connection = next
+	}
+
+	imported := 0
+	if books != nil {
+		seen := make(map[string]struct{}, len(books))
+		nextBooks := make([]ABSQueuedBook, 0, len(books))
+		for _, b := range books {
+			if strings.TrimSpace(b.ItemID) == "" {
+				continue
+			}
+			if _, dup := seen[b.ItemID]; dup {
+				continue
+			}
+			seen[b.ItemID] = struct{}{}
+			localPresent := false
+			if stagingDir != "" && b.FolderRel != "" {
+				cleanRel := filepath.Clean(filepath.FromSlash(b.FolderRel))
+				if cleanRel != "." && !strings.HasPrefix(cleanRel, "..") && !filepath.IsAbs(cleanRel) {
+					if dirHasVisibleFiles(filepath.Join(stagingDir, cleanRel)) {
+						localPresent = true
+					}
+				}
+			}
+			if !localPresent && (b.Status == ABSReady || b.Status == ABSSynced || b.Status == ABSDownloading) {
+				b.Status = ABSQueued
+				b.ProgressPct = 0
+				b.FilesDone = 0
+				b.Error = ""
+				b.DownloadedAt = nil
+			}
+			nextBooks = append(nextBooks, cloneABSBook(b))
+			imported++
+		}
+		s.data.Books = nextBooks
+	}
+
+	return imported, s.saveLocked()
+}
+
 func (s *ABSStore) saveLocked() error {
 	raw, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {

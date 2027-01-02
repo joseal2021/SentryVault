@@ -540,6 +540,93 @@ func (s *YTPlaylistStore) MarkPlaylistChecked(playlistID string) {
 	}
 }
 
+// ImportPlaylists replaces the playlist catalog from a backup bundle, validating formats/URLs
+// and resetting any tracks whose local files are missing back to queued so a fresh Pi auto-grabs them.
+func (s *YTPlaylistStore) ImportPlaylists(incoming []ManagedPlaylist, stagingDir string) (int, error) {
+	if len(incoming) == 0 {
+		return 0, nil
+	}
+	cleaned := make([]ManagedPlaylist, 0, len(incoming))
+	seenID := make(map[string]struct{}, len(incoming))
+	for _, pl := range incoming {
+		name := strings.TrimSpace(pl.Name)
+		if name == "" {
+			continue
+		}
+		id := strings.TrimSpace(pl.ID)
+		if id == "" {
+			id = "pl-" + sanitizeSegment(name)
+		}
+		if _, dup := seenID[id]; dup {
+			continue
+		}
+		seenID[id] = struct{}{}
+
+		afmt, err := ValidateYtDlpAudioFormat(pl.AudioFormat)
+		if err != nil {
+			afmt = "mp3"
+		}
+		aqual, err := ValidateYtDlpAudioQuality(pl.AudioQuality)
+		if err != nil {
+			aqual = "192K"
+		}
+		watch := strings.TrimSpace(pl.AutoWatchURL)
+		if watch != "" {
+			if validWatch, err := ValidateHTTPURL(watch); err == nil {
+				watch = validWatch
+			} else {
+				watch = ""
+			}
+		}
+
+		cp := ManagedPlaylist{
+			ID:           id,
+			Name:         name,
+			AudioFormat:  afmt,
+			AudioQuality: aqual,
+			AutoWatchURL: watch,
+			CreatedAt:    pl.CreatedAt,
+			Tracks:       make([]PlaylistTrack, 0, len(pl.Tracks)),
+		}
+		if cp.CreatedAt.IsZero() {
+			cp.CreatedAt = time.Now().UTC()
+		}
+		for _, tr := range pl.Tracks {
+			if strings.TrimSpace(tr.VideoID) == "" {
+				continue
+			}
+			// On a fresh Pi where staged file isn't present yet, requeue cleanly
+			filePresent := false
+			if stagingDir != "" && tr.FileRelPath != "" {
+				cleanRel := filepath.Clean(filepath.FromSlash(tr.FileRelPath))
+				if cleanRel != "." && !strings.HasPrefix(cleanRel, "..") && !filepath.IsAbs(cleanRel) {
+					if st, err := os.Stat(filepath.Join(stagingDir, cleanRel)); err == nil && !st.IsDir() {
+						filePresent = true
+					}
+				}
+			}
+			if !filePresent && (tr.Status == TrackReady || tr.Status == TrackSynced || tr.Status == TrackDownloading) {
+				tr.Status = TrackQueued
+				tr.ProgressPct = 0
+				tr.Speed = ""
+				tr.Error = ""
+				tr.FileRelPath = ""
+				tr.DownloadedAt = nil
+			}
+			cp.Tracks = append(cp.Tracks, tr)
+		}
+		cleaned = append(cleaned, cp)
+	}
+	if len(cleaned) == 0 {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Playlists = cleaned
+	return len(cleaned), s.saveLocked()
+}
+
 func (s *YTPlaylistStore) saveLocked() error {
 	raw, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
